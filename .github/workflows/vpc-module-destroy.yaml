@@ -11,7 +11,7 @@ on:
       - "terraform/modules/vpc/**"
       - "terraform/environments/develop/terraform.tfvars"
       - "Makefile"
-      - ".github/workflows/vpc-module-create.yaml"
+      - ".github/workflows/vpc-module-destroy.yaml"
 
 jobs:
   # Infrastructure destruction job
