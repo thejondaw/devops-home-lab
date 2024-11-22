@@ -15,10 +15,34 @@ kubectl -n ingress-nginx wait --for=condition=Ready pod -l app.kubernetes.io/com
 # Waiting for ArgoCD pods
 kubectl -n argocd wait --for=condition=Ready pods --all --timeout=300s
 
-# Create namespaces
-kubectl create namespace develop --dry-run=client -o yaml | kubectl apply -f -
-kubectl create namespace stage --dry-run=client -o yaml | kubectl apply -f -
-kubectl create namespace prod --dry-run=client -o yaml | kubectl apply -f -
+# Create namespaces and network policies
+for ns in develop stage prod; do
+  # Create namespace
+  echo "Creating namespace: $ns"
+  kubectl create namespace $ns --dry-run=client -o yaml | kubectl apply -f -
+
+  # Apply network policy
+  echo "Applying network policy for: $ns"
+  cat <<EOF | kubectl apply -f -
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: $ns
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              environment: $ns
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+EOF
+done
 
 # Get Database endpoint
 DB_ENDPOINT=$(aws rds describe-db-instances --query 'DBInstances[0].Endpoint.Address' --output text)
@@ -27,18 +51,15 @@ if [ -z "$DB_ENDPOINT" ]; then
   exit 1
 fi
 
-# Cleanup existing resources
-echo "Cleaning up existing resources..."
-kubectl delete ingress --all -n develop --force --grace-period=0
-kubectl delete deployment --all -n develop --force --grace-period=0
-kubectl delete service --all -n develop --force --grace-period=0
-kubectl delete configmap --all -n develop --force --grace-period=0
+# Cleanup existing resources in develop namespace
+echo "Cleaning up existing resources in develop namespace..."
+kubectl delete ingress,deployment,service,configmap --all -n develop --force --grace-period=0
 
 # Wait for resources to be deleted
 echo "Waiting for resources to be deleted..."
 sleep 10
 
-# Install API chart
+# Install Helm charts
 echo "Installing API chart..."
 helm uninstall develop-api -n develop || true
 helm install develop-api ./helm/charts/api \
@@ -48,7 +69,6 @@ helm install develop-api ./helm/charts/api \
   --wait \
   --timeout 5m
 
-# Install Web chart
 echo "Installing Web chart..."
 helm uninstall develop-web -n develop || true
 helm install develop-web ./helm/charts/web \
@@ -58,7 +78,6 @@ helm install develop-web ./helm/charts/web \
   --wait \
   --timeout 5m
 
-# Install Monitoring chart
 echo "Installing Monitoring chart..."
 cd helm/charts/monitoring && helm dependency update && cd ../../..
 helm uninstall monitoring -n monitoring || true
@@ -69,24 +88,9 @@ helm install monitoring ./helm/charts/monitoring \
   --timeout 10m
 
 # Install Applications to ArgoCD dashboard
+echo "Installing ArgoCD applications..."
 kubectl apply -f k8s/argocd/applications/develop/api.yaml
 kubectl apply -f k8s/argocd/applications/develop/web.yaml
 kubectl apply -f k8s/argocd/applications/develop/monitoring.yaml
 
-# ===== OUTPUTS ===== #
-
-# Print access information
-echo "Getting access information..."
-
-echo "Grafana endpoint:"
-kubectl get ingress -n monitoring monitoring-grafana -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' || echo "Not available yet"
-
-echo "Prometheus endpoint:"
-kubectl get ingress -n monitoring monitoring-prometheus -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' || echo "Not available yet"
-
-echo "AlertManager endpoint:"
-kubectl get ingress -n monitoring monitoring-alertmanager -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' || echo "Not available yet"
-
-# Get initial Grafana admin password
-echo "Grafana admin password:"
-kubectl get secret -n monitoring monitoring-grafana -o jsonpath="{.data.admin-password}" | base64 --decode || echo "Not available yet"
+echo "Installation completed successfully!"
