@@ -9,8 +9,9 @@ spec:
     repoURL: https://github.com/thejondaw/devops-project.git
     path: helm/charts/vault
     targetRevision: develop
-    plugin:
-      name: argocd-vault-plugin-helm
+    helm:
+      valueFiles:
+        - ../../environments/develop/values.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: vault
@@ -18,3 +19,5 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
