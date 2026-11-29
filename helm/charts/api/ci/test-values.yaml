@@ -1,0 +1,5 @@
+# CI - Test values (render optional templates like ExternalSecret)
+database:
+  host: db.example.com
+  name: devopsdb
+  secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:test

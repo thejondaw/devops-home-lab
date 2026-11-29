@@ -1,0 +1,26 @@
+# Git - Source of Applications
+repoURL: https://github.com/thejondaw/devops-pet-project.git
+targetRevision: master
+
+# ArgoCD Project - restricts repo, namespace & resource kinds of Applications
+project: devops-pet-project
+
+# Environment - set by Terraform (live/<env>/platform)
+environment: prod
+namespace: app
+
+# Images - ECR repositories, set by Terraform (tags are set by CI in chart values)
+images:
+  api: ""
+  web: ""
+
+# Web - ALB target group, set by Terraform (edge layer)
+web:
+  targetGroupArn: ""
+
+# Database - set by Terraform from RDS outputs
+database:
+  host: ""
+  port: 5432
+  name: ""
+  secretArn: ""

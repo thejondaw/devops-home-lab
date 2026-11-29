@@ -1,0 +1,10 @@
+# CI - Test values (as passed by Terraform)
+images:
+  api: 123456789012.dkr.ecr.us-east-2.amazonaws.com/devops-api
+  web: 123456789012.dkr.ecr.us-east-2.amazonaws.com/devops-web
+web:
+  targetGroupArn: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/devops-pet-project-prod-tg/0123456789abcdef
+database:
+  host: db.example.com
+  name: devopsdb
+  secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:test

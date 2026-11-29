@@ -4,6 +4,9 @@ metadata:
   name: {{ .Release.Name }}
   labels:
     {{- include "api.labels" . | nindent 4 }}
+  annotations:
+    # Reloader - restart pods when RDS password is rotated
+    secret.reloader.stakater.com/reload: {{ include "api.dbSecretName" . | quote }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
@@ -13,36 +16,65 @@ spec:
     metadata:
       labels:
         {{- include "api.selectorLabels" . | nindent 8 }}
-      annotations:
-        vault.hashicorp.com/agent-inject: "true"
-        vault.hashicorp.com/role: "api"
-        vault.hashicorp.com/agent-inject-secret-database: "secret/data/database"
-        vault.hashicorp.com/agent-inject-template-database: |
-            #!/bin/sh
-            {{`{{- with secret "secret/data/database" }}
-            export DBUSER="{{ .Data.data.username }}"
-            export DBPASS="{{ .Data.data.password }}"
-            export DB="{{ .Data.data.dbname }}"
-            {{- end }}`}}
-            export DBHOST="{{ .Values.database.host }}"
-            export DBPORT="{{ .Values.database.port }}"
     spec:
-      serviceAccountName: api-sa
+      automountServiceAccountToken: false
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "api.selectorLabels" . | nindent 14 }}
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "api.selectorLabels" . | nindent 14 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # "node" user from node:alpine image
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: {{ .Chart.Name }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default "latest" }}"
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              source /vault/secrets/database && \
-              export DBHOST="{{ .Values.database.host }}" && \
-              export DBPORT="{{ .Values.database.port }}" && \
-              npm start
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.targetPort }}
+              protocol: TCP
           env:
             - name: PORT
-              value: "{{ .Values.service.targetPort }}"
-            - name: DBHOST  # Переносим host/port в env
-              value: "{{ .Values.database.host }}"
+              value: {{ .Values.service.targetPort | quote }}
+            - name: DBHOST
+              value: {{ .Values.database.host | quote }}
             - name: DBPORT
-              value: "{{ .Values.database.port }}"
+              value: {{ .Values.database.port | quote }}
+            - name: DB
+              value: {{ .Values.database.name | quote }}
+          # DBUSER & DBPASS
+          envFrom:
+            - secretRef:
+                name: {{ include "api.dbSecretName" . }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.readinessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true # App writes nothing to disk
+            capabilities:
+              drop: ["ALL"]

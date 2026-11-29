@@ -1,0 +1,14 @@
+{{- if .Values.targetGroupBinding.targetGroupARN }}
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "web.labels" . | nindent 4 }}
+spec:
+  serviceRef:
+    name: {{ .Release.Name }}
+    port: {{ .Values.service.port }}
+  targetGroupARN: {{ .Values.targetGroupBinding.targetGroupARN | quote }}
+  targetType: ip
+{{- end }}

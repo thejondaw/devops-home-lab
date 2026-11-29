@@ -1,8 +1,19 @@
-replicaCount: 1
+# Replicas - 2+ for HA: SPOT node can be taken back by AWS at any time
+replicaCount: 2
 
+# PodDisruptionBudget - keep at least 1 pod during node drain / upgrade
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Spread pods across AZs & nodes ("ScheduleAnyway" - don't block scheduling if one AZ has no capacity)
+topologySpread:
+  enabled: true
+
+# Image - repository (ECR URL) is set by ArgoCD root app from Terraform outputs
 image:
-  repository: jondaw/devops-web
-  tag: latest
+  repository: devops-web
+  tag: "latest" # Set by CI
   pullPolicy: IfNotPresent
 
 service:
@@ -10,8 +21,9 @@ service:
   port: 80
   targetPort: 4000
 
+# API - Service "api" in the same namespace
 api:
-  host: http://api-svc.app.svc.cluster.local
+  host: http://api
 
 resources:
   limits:
@@ -21,10 +33,19 @@ resources:
     cpu: 50m
     memory: 64Mi
 
-ingress:
+# Probes - TCP only ("/" calls API - API outage must not restart web pods)
+readinessProbe:
+  initialDelaySeconds: 5
+  periodSeconds: 10
+
+livenessProbe:
+  initialDelaySeconds: 15
+  periodSeconds: 20
+
+# TargetGroupBinding - registers pod IPs in ALB target group (ALB & CloudFront are managed by Terraform)
+targetGroupBinding:
+  targetGroupARN: "" # Set by ArgoCD root app from Terraform outputs
+
+# Network Policy - web is reachable only on app port (from ALB)
+networkPolicy:
   enabled: true
-  className: nginx
-  annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
-  path: /
-  pathType: Prefix

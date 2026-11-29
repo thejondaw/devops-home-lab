@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  {{- include "apps.finalizers" . | nindent 2 }}
+spec:
+  project: {{ .Values.project }}
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: helm/charts/web
+    helm:
+      valuesObject:
+        {{- with .Values.images.web }}
+        image:
+          repository: {{ . }}
+        {{- end }}
+        targetGroupBinding:
+          targetGroupARN: {{ .Values.web.targetGroupArn | quote }}
+  {{- include "apps.destination" . | nindent 2 }}
+  {{- include "apps.syncPolicy" . | nindent 2 }}

@@ -1,23 +1,23 @@
-# Output - Cluster - Endpoint
-output "cluster_endpoint" {
-  description = "EKS cluster endpoint"
-  value       = aws_eks_cluster.study.endpoint
-}
-
 # Output - Cluster - Name
 output "cluster_name" {
   description = "EKS cluster name"
-  value       = aws_eks_cluster.study.name
+  value       = aws_eks_cluster.this.name
 }
 
-# Output - kubectl - Config
-output "configure_kubectl" {
-  description = "Command to configure kubectl"
-  value       = "aws eks update-kubeconfig --name ${aws_eks_cluster.study.name} --region ${data.aws_region.current.name}"
+# Output - Cluster - Endpoint
+output "cluster_endpoint" {
+  description = "EKS cluster API endpoint"
+  value       = aws_eks_cluster.this.endpoint
 }
 
-# Output - Cluster Certificate Authority
-output "cluster_certificate_authority" {
-  description = "Certificate authority data for cluster authentication"
-  value       = aws_eks_cluster.study.certificate_authority[0].data
+# Output - Cluster - Certificate Authority
+output "cluster_certificate_authority_data" {
+  description = "Base64 CA data for cluster authentication"
+  value       = aws_eks_cluster.this.certificate_authority[0].data
+}
+
+# Output - Cluster - Security Group
+output "cluster_security_group_id" {
+  description = "Security group attached to the cluster and managed nodes"
+  value       = aws_eks_cluster.this.vpc_config[0].cluster_security_group_id
 }

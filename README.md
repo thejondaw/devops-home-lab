@@ -1,278 +1,160 @@
 > ### ⚠️ Disclaimer
 >
->  This is a pet project focused on practical DevOps implementation using AWS services and modern CI/CD practices. The infrastructure prioritizes development experience and learning opportunities over enterprise-grade configurations and high availability. All cost-optimization decisions are intentional for educational purposes.
+> This is a pet project based on a DevOps interview task: build infrastructure and CI/CD for two applications (`api` & `web`) delivered by "developers". The applications are **intentionally poor** (outdated & vulnerable dependencies, lint errors, no tests, bugs). The goal is not to fix the code, but to build processes that **detect and report** every problem.
+>
+> Infrastructure is a minimal & cost-optimized "production" environment on AWS: it imitates a real setup, but every component is the cheapest option that still does the job. All trade-offs are intentional and documented below.
 
 ---
 
 # 🏗️ Three-Tier Architecture on AWS
 
-[![CI - Backend](https://github.com/thejondaw/devops-pet-project/actions/workflows/ci-backend.yaml/badge.svg)](https://github.com/thejondaw/devops-pet-project/actions/workflows/ci-backend.yaml)
-[![CI - Frontend](https://github.com/thejondaw/devops-pet-project/actions/workflows/ci-frontend.yaml/badge.svg)](https://github.com/thejondaw/devops-pet-project/actions/workflows/ci-frontend.yaml)
+[![CI - API](https://github.com/thejondaw/devops-pet-project/actions/workflows/ci-api.yaml/badge.svg)](https://github.com/thejondaw/devops-pet-project/actions/workflows/ci-api.yaml)
+[![CI - WEB](https://github.com/thejondaw/devops-pet-project/actions/workflows/ci-web.yaml/badge.svg)](https://github.com/thejondaw/devops-pet-project/actions/workflows/ci-web.yaml)
+[![Helm](https://github.com/thejondaw/devops-pet-project/actions/workflows/helm.yaml/badge.svg)](https://github.com/thejondaw/devops-pet-project/actions/workflows/helm.yaml)
 [![Infrastructure](https://github.com/thejondaw/devops-pet-project/actions/workflows/infrastructure.yaml/badge.svg)](https://github.com/thejondaw/devops-pet-project/actions/workflows/infrastructure.yaml)
-[![CD - Applications](https://github.com/thejondaw/devops-pet-project/actions/workflows/cd-applications.yaml/badge.svg)](https://github.com/thejondaw/devops-pet-project/actions/workflows/cd-applications.yaml)
+[![Security](https://github.com/thejondaw/devops-pet-project/actions/workflows/security.yaml/badge.svg)](https://github.com/thejondaw/devops-pet-project/actions/workflows/security.yaml)
 
-CI/CD implementation of a three-tier architecture leveraging modern DevOps practices, Infrastructure as Code, and GitOps methodologies.
+Web frontend -> API backend -> PostgreSQL, running on Amazon EKS. Infrastructure as Code (Terraform), GitOps (ArgoCD), CI with security scanning (GitHub Actions + Trivy), monitoring & alerting (CloudWatch).
 
-## 🏛️ Application Architecture
-
-The project implements a classic three-tier architecture with modern cloud-native enhancements:
-
-```mermaid
-flowchart TB
-    User([User]) --> |HTTPS| WebsiteExternal[External Website\n Entry point for clients]
-    WebsiteExternal --> |TLS| AWSWAF[AWS WAF\n Filters malicious traffic\n and DDoS attacks]
-
-    subgraph AWS ["AWS Cloud"]
-        AWSWAF --> |Traffic filtering| ELB[AWS Load Balancer\n Distributes load\n across cluster nodes]
-
-        subgraph VPC ["VPC - Virtual Private Cloud"]
-            subgraph PublicSubnets ["Public Subnets - Accessible from the internet"]
-                ELB --> |HTTPS| NACL1[Network ACL\n First level\n of network filtering]
-                NACL1 --> |Filtering| SG1[Security Group\n Second level of access\n control at port level]
-
-                subgraph IngressControllerNS ["Namespace: ingress-nginx"]
-                    SG1 --> |443| IC_Service["Service: ingress-nginx (LoadBalancer)\n Proxies external traffic\n into the cluster and back"]
-                    IC_Service --> IC_Pods["NGINX Ingress Controller Pods\n Manage routing rules\n for HTTP/HTTPS requests"]
-                end
-            end
-
-            subgraph PrivateSubnets ["Private Subnets - Isolated from the internet"]
-                subgraph EKSCluster ["EKS Kubernetes Cluster"]
-                    IC_Pods --> |Applies rules| K8sIngress["Ingress Resources\n Declarative routing rules\n based on hosts/paths"]
-
-                    subgraph CertManagerNS ["Namespace: cert-manager"]
-                        CertManagerService["Service: cert-manager\n Internal service for\n managing certificates"]
-                        CertManagerPods["cert-manager Pods\n Automatically request\n and renew TLS certificates"]
-                        CertManagerService --- CertManagerPods
-                    end
-
-                    CertManagerPods --> |Creates| TLSSecrets[(TLS certificates\n Used for\n encrypting traffic)]
-                    K8sIngress --> |Uses| TLSSecrets
-
-                    subgraph LinkerdNS ["Namespace: linkerd"]
-                        LinkerdService["Service: linkerd-control-plane\n Entry point for managing\n service mesh"]
-                        LinkerdPods["Linkerd Pods\n Provide mTLS, load balancing,\n and metrics for services"]
-                        LinkerdService --- LinkerdPods
-                    end
-
-                    subgraph VaultNS ["Namespace: vault"]
-                        VaultService["Service: vault\n Service for accessing\n secrets"]
-                        VaultPods["Vault Pods\n Secure storage\n for secrets and keys"]
-                        VaultService --- VaultPods
-                    end
-
-                    subgraph MonitoringNS ["Namespace: monitoring"]
-                        PrometheusService["Service: prometheus\n Service for collecting and storing\n metrics"]
-                        GrafanaService["Service: grafana\n Service for visualizing\n metrics and alerting"]
-                        LokiService["Service: loki\n Service for processing\n and storing logs"]
-                        PromtailService["Service: promtail\n Service for collecting logs\n from nodes and pods"]
-                        FalcoService["Service: falco\n Service for runtime security monitoring"]
-
-                        PrometheusService --- PrometheusPods["Prometheus Pods\n Collect, store, and\n alert on metrics"]
-                        GrafanaService --- GrafanaPods["Grafana Pods\n Visualize metrics\n and logs in dashboards"]
-                        LokiService --- LokiPods["Loki Pods\n Storage and indexing\n of logs"]
-                        PromtailService --- PromtailPods["Promtail Pods\n Agents on each node\n for log collection"]
-                        FalcoService --- FalcoPods["Falco Pods\n Monitor and alert on suspicious activity"]
-                    end
-
-                    subgraph AppNS ["Namespace: application"]
-                        K8sIngress --> |Routes to| FrontendService["Service: frontend (ClusterIP)\n Internal load balancer\n for frontend pods"]
-                        K8sIngress --> |Routes to| BackendService["Service: backend (ClusterIP)\n Internal load balancer\n for backend pods"]
-
-                        FrontendService --> FrontendPods["Frontend Pods\n SPA application\n for user interface"]
-                        BackendService --> BackendPods["Backend Pods\n API and business logic\n of the application"]
-
-                        FrontendPods --- |Sidecar injection| LinkerdPods
-                        BackendPods --- |Sidecar injection| LinkerdPods
-
-                        FrontendPods --> |mTLS via Linkerd| BackendPods
-
-                        FrontendPods -.-> |Retrieves secrets| VaultPods
-                        BackendPods -.-> |Retrieves secrets| VaultPods
-                    end
-
-                    PrometheusPods -.-> |Scrapes metrics| AppNS
-                    PromtailPods -.-> |Collects logs| AppNS
-
-                    BackendPods --> |DB Connections| SG2[Security Group DB\n Access control to database\n at port level]
-                end
-
-                subgraph RDSDB ["Amazon RDS"]
-                    SG2 --> |5432| PostgreSQL[(PostgreSQL\n Relational database\n for data storage)]
-                end
-
-                subgraph Docker ["Docker Registry"]
-                    DockerRegistry[(Private Docker Registry\n Storage for\n container images)]
-                end
-
-                EKSCluster -.-> |Pulls images| DockerRegistry
-            end
-        end
-
-        subgraph AWSServices ["Other AWS Services"]
-            subgraph Route53 ["Route53"]
-                DNSRecords[DNS Records\n Management of DNS records]
-            end
-
-            WebsiteExternal -.-> |DNS| DNSRecords
-        end
-    end
-
-    %% Catppuccin Mocha color palette
-    classDef base fill:#1e1e2e,stroke:#cdd6f4,color:#cdd6f4;
-    classDef flamingo fill:#f38ba8,stroke:#1e1e2e,color:#1e1e2e;
-    classDef pink fill:#f5c2e7,stroke:#1e1e2e,color:#1e1e2e;
-    classDef mauve fill:#cba6f7,stroke:#1e1e2e,color:#1e1e2e;
-    classDef red fill:#f38ba8,stroke:#1e1e2e,color:#1e1e2e;
-    classDef maroon fill:#eba0ac,stroke:#1e1e2e,color:#1e1e2e;
-    classDef peach fill:#fab387,stroke:#1e1e2e,color:#1e1e2e;
-    classDef yellow fill:#f9e2af,stroke:#1e1e2e,color:#1e1e2e;
-    classDef green fill:#a6e3a1,stroke:#1e1e2e,color:#1e1e2e;
-    classDef teal fill:#94e2d5,stroke:#1e1e2e,color:#1e1e2e;
-    classDef sky fill:#89dceb,stroke:#1e1e2e,color:#1e1e2e;
-    classDef sapphire fill:#74c7ec,stroke:#1e1e2e,color:#1e1e2e;
-    classDef blue fill:#89b4fa,stroke:#1e1e2e,color:#1e1e2e;
-    classDef lavender fill:#b4befe,stroke:#1e1e2e,color:#1e1e2e;
-    classDef securityGroup fill:#fab387,stroke:#1e1e2e,color:#1e1e2e;
-
-    %% Kubernetes services
-    classDef k8sService fill:#f38ba8,stroke:#1e1e2e,color:#1e1e2e,stroke-width:2px,stroke-dasharray: 5 5;
-
-    %% Apply classes to elements
-    class WebsiteExternal,User yellow;
-    class VPC,AWS,PublicSubnets,PrivateSubnets base;
-    class ELB blue;
-    class DockerRegistry maroon;
-    class AWSWAF red;
-    class NACL1 red;
-    class SG1,SG2 securityGroup;
-    class IngressControllerNS,EKSCluster,AppNS,CertManagerNS,LinkerdNS,VaultNS,MonitoringNS blue;
-    class K8sIngress,IC_Pods,VaultPods,PrometheusPods,GrafanaPods,LokiPods,PromtailPods,FalcoPods,FrontendPods,BackendPods lavender;
-    class CertManagerPods red;
-    class LinkerdPods red;
-    class TLSSecrets red;
-    class IC_Service blue;
-    class VaultService blue;
-    class PrometheusService blue;
-    class GrafanaService blue;
-    class LokiService blue;
-    class PromtailService blue;
-    class FalcoService blue;
-    class FrontendService blue;
-    class BackendService blue;
-    class CertManagerService red;
-    class LinkerdService red;
-    class PostgreSQL,RDSDB green;
-    class Route53,AWSServices sapphire;
-    class DNSRecords red;
-
-```
-
-Each tier is containerized and deployed to EKS with dedicated responsibilities:
+**Request path:** User -> **CloudFront** (HTTPS) -> **ALB** (accepts only CloudFront IPs with secret header) -> **web** pods -> **api** pods -> **RDS PostgreSQL**
 
 1. **Frontend Tier (Web Service)**
-   - Serves static content and UI
-   - Handles user interactions
-   - Proxies requests to API
+   - Renders page, calls API on every request
    - Environment Variables:
      - `PORT`: 4000
-     - `API_HOST`: API service endpoint
+     - `API_HOST`: `http://api` (Kubernetes Service)
 
 2. **Backend Tier (API Service)**
-   - Processes business logic
-   - Manages database interactions
-   - Handles data validation
+   - `/api/status` - queries current time from database
    - Environment Variables:
      - `PORT`: 3000
-     - `DBUSER`: Database username
-     - `DBPASS`: Database password
-     - `DBHOST`: Database endpoint
-     - `DBPORT`: 5432
-     - `DB`: Database name
+     - `DBHOST`, `DBPORT`, `DB` - from Terraform outputs (through ArgoCD)
+     - `DBUSER`, `DBPASS` - from AWS Secrets Manager (through External Secrets)
 
 3. **Database Tier (PostgreSQL)**
-   - Standalone PostgreSQL 17.2 on `t4g.micro` instance
-   - Cost-effective GP2 storage configuration
-   - Basic daily backup retention
-   - Single-AZ deployment for development purposes
-   - Custom parameter group for enhanced logging
+   - RDS PostgreSQL 17 on `db.t4g.micro`, 20 GB gp3, encrypted
+   - Master password is generated & stored by AWS in Secrets Manager (nobody knows it)
+   - 7 days of automated backups
+   - Reachable only from EKS security group
 
-## 🔄 CI/CD Pipeline Implementation
-
-This project demonstrates a comprehensive CI/CD approach following best practices:
-
-### 🔨 Continuous Integration (CI) Pipeline
-
-This CI process ensures code quality and security before containerization
-
-1. **Code Quality Gates**
-   - ESLint (`.eslintrc`) validates code style
-   - Prettier enforces consistent formatting
-   - SonarQube performs deep code analysis
-   - Unit & Integration test coverage
-
-2. **Security Validation**
-   - Dependencies audit
-   - Trivy container scanning
-   - SAST through SonarQube
-   - Infrastructure code validation
-
-3. **Artifact Generation**
-   - Multi-stage Docker builds
-   - Alpine-based images for minimal attack surface
-   - Automated versioning and tagging
-   - Container signing and verification
-
-### 🚀 Continuous Delivery/Deployment (CD) Pipeline
-
-This CD implementation consists of three major phases:
+## 🔄 CI/CD Pipeline
 
 ```mermaid
-graph TD
-    A[Infrastructure as Code] -->|terraform apply| B[AWS Resources]
-    B -->|post-install| C[Platform Services]
-    C -->|argocd sync| D[Applications]
+flowchart LR
+    Dev([Developer]) --> |git push| CI
 
-    subgraph AWS Resources
-        VPC[VPC & Networking]
-        EKS[EKS Cluster]
-        RDS[RDS Aurora]
+    subgraph CI ["GitHub Actions - CI"]
+        Lint[ESLint & Prettier] --> Test[Jest] --> Build[Docker Build] --> Scan[Trivy Scan] --> Smoke[Smoke Test] --> Push[Push to ECR]
     end
 
-    subgraph Platform Services
-        ArgoCd[ArgoCD]
-        Monitor[Prometheus/Grafana]
-        Logs[Loki/Promtail]
-        Secrets[Vault]
-    end
-
-    subgraph Applications
-        API[API Service]
-        Web[Web UI]
-    end
+    Push --> Bump[Commit image tag<br/>to Helm values]
+    Bump --> Git[(Git)]
+    Git --> |watches| Argo[ArgoCD]
+    Argo --> |sync| EKS[EKS Cluster]
+    EKS --> Verify[Verify rollout<br/>& public URL]
 ```
 
-1. **Infrastructure Provisioning (IaC)**
-   - TFLint validation for infrastructure code
-   - AWS-specific rule checking
-   - Deprecated resource detection
-   - Best practices enforcement
-   - Automated formatting and documentation
+### 🔨 Continuous Integration
 
-2. **Platform Tools**
-   - GitOps with ArgoCD
-   - Monitoring (Prometheus + Grafana)
-   - Logging (Loki + Promtail)
-   - Network (Falco)
-   - Secrets (Vault)
-   - Ingress (NGINX)
+Reusable workflow `app-ci.yaml` is called by `ci-api.yaml` & `ci-web.yaml` (path filters - only the changed app is built):
 
-3. **Application Deployment**
-   - Automated YAML formatting & syntax verification
-   - Declarative configs in Git
-   - Automatic sync via ArgoCD
-   - Zero-touch deployment
-   - Automated rollbacks
+| Stage          | What it does                                                                                    |
+| -------------- | ----------------------------------------------------------------------------------------------- |
+| **Lint**       | ESLint (airbnb) & Prettier check                                                                |
+| **Test**       | Jest (`--passWithNoTests` - applications have no tests yet)                                     |
+| **Build**      | Docker Buildx with GitHub Actions cache                                                         |
+| **Scan**       | Trivy - full vulnerability report in job log & job summary                                      |
+| **Smoke test** | Run the built image: app starts & answers on its port, stops on SIGTERM                         |
+| **Push**       | ECR via OIDC (no AWS keys in GitHub), tag = commit SHA, immutable tags                          |
+| **Deploy**     | Commit new image tag to `helm/charts/<app>/values.yaml` - ArgoCD does the rest                  |
+| **Verify**     | Wait until ArgoCD rolls out the new image, check public URL (full chain web -> api -> database) |
+
+Pull requests: lint, test, build & scan only. Push & deploy - only from `master`.
+
+> **`strict` mode.** Workflow input `strict: true` makes lint errors, fixable CRITICAL vulnerabilities, failed smoke test & failed deployment verification **block** the pipeline. Both applications are called with `strict: false`: the task is to keep the code as-is, so CI **finds and reports everything, but blocks nothing**. In a real team this switch is flipped to `true`.
+
+Other workflows:
+
+- **Helm** - `helm lint --strict`, `helm template` & [kubeconform](https://github.com/yannh/kubeconform) validation against Kubernetes 1.36 & CRD schemas (ArgoCD, External Secrets, TargetGroupBinding)
+- **Infrastructure** - `terraform fmt`, `terraform test` (mocked providers), TFLint (AWS ruleset) & `validate` on PRs; manual `apply` / `destroy` of all layers in correct order; **nightly destroy** at 22:00 UTC if environment is up (disable: repository variable `NIGHTLY_DESTROY = false`)
+- **Security** - Trivy scan of the whole repository: **secrets** in code (blocks - leaked credential is never acceptable) & **misconfigurations** in Terraform, Helm charts, Dockerfiles (report). **SonarQube Cloud** - static code analysis of applications: bugs, code smells, security hotspots (report, quality gate is not awaited). Weekly run catches new rules
+
+All GitHub Actions are pinned to commit SHA, Docker base images - to digest. [Renovate](https://docs.renovatebot.com/) (`.github/renovate.json`) opens weekly PRs for Actions, base images, Terraform providers & modules, Helm charts and CI tools. Application npm dependencies are intentionally not updated.
+
+### 🚀 Continuous Delivery (GitOps)
+
+- Terraform installs ArgoCD and creates the root Application `apps` (app-of-apps pattern, `k8s/argocd/apps/`)
+- Infrastructure values (ECR URLs, DB endpoint, secret ARN, target group ARN) are passed from Terraform outputs to ArgoCD - no hardcoded IDs in Git
+- `api` is deployed before `web` (sync waves), auto-sync with prune & self-heal
+- Applications live in AppProject `devops-pet-project`: only this repository, only `app` namespace, only resource kinds used by charts
+- High availability: 2 replicas per app, spread across AZs & nodes, PodDisruptionBudget (SPOT interruption doesn't take the site down)
+- Destroy order is safe: finalizers remove applications while controllers are still running
+
+## 🏗️ Infrastructure
+
+Terraform is split into **reusable modules** (`terraform/modules/`) and **root modules** (`terraform/live/`). Every layer has its own state in S3 and reads outputs of previous layers.
+
+| Layer        | Resources                                                                                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `global`     | ECR repositories, GitHub OIDC role, SNS alerts topic, AWS Budget - shared, never destroyed with environment                                                                  |
+| `network`    | VPC, subnets (public / app / database) in **2 AZs**, fck-nat instance                                                                                                        |
+| `eks`        | EKS 1.36, SPOT node group (2 AZs, 2 instance types), add-ons: VPC CNI (network policy), CoreDNS, kube-proxy, Pod Identity, metrics-server, EBS CSI, CloudWatch Observability |
+| `database`   | RDS PostgreSQL, parameter group, security group                                                                                                                              |
+| `edge`       | CloudFront (HTTPS), ALB, target group, security groups                                                                                                                       |
+| `platform`   | ArgoCD, AWS Load Balancer Controller, External Secrets Operator, Reloader, root ArgoCD Application                                                                           |
+| `monitoring` | CloudWatch alarms                                                                                                                                                            |
+
+### 🔐 Security
+
+- **No static credentials:** GitHub -> AWS via OIDC, pods -> AWS via EKS Pod Identity
+- **Secrets:** RDS password is generated by AWS, synced to Kubernetes by External Secrets, pods are restarted on rotation (Reloader)
+- **Network:** ALB accepts only CloudFront (managed prefix list + secret header), RDS - only EKS, private subnets for nodes & database
+- **Kubernetes:** Pod Security Standards `restricted`, NetworkPolicy (only `web` can reach `api`), non-root containers, read-only root filesystem, all capabilities dropped, no ServiceAccount token, ArgoCD AppProject
+- **Images:** minimal runtime (no npm/yarn), `tini` as PID 1 (graceful shutdown), ECR scan on push, Trivy in CI
+- **EKS access:** explicit access entries only (no hidden creator admin, no `aws-auth` ConfigMap), audit logs enabled
+- **Repository:** secret scanning, IaC misconfiguration scanning
+
+### 📈 Observability
+
+- **Logs:** container logs -> CloudWatch Logs (Container Insights, 7 days retention)
+- **Metrics:** Container Insights (cluster, nodes, pods), ALB & RDS metrics
+- **Alerts:** 12 CloudWatch alarms -> SNS -> email (alarm & recovery):
+
+| Area        | Alarms                                                                     |
+| ----------- | -------------------------------------------------------------------------- |
+| Application | Site down (no healthy targets), 5xx from app, 5xx from ALB, p95 latency    |
+| Kubernetes  | Running pods in `app` namespace (< 4), failed nodes, node CPU, node memory |
+| Database    | CPU, free storage, freeable memory, connections count                      |
+
+### 💰 Cost Optimization
+
+| Component                      | Choice                                                | ~ USD/month   |
+| ------------------------------ | ----------------------------------------------------- | ------------- |
+| EKS control plane              | -                                                     | 73            |
+| Nodes                          | 2 x t3.medium **SPOT**                                | 20            |
+| NAT                            | **fck-nat** t4g.nano instead of NAT Gateway (~$33)    | 7             |
+| ALB                            | 1 shared ALB                                          | 23            |
+| HTTPS                          | **CloudFront** default certificate - no domain needed | 0 (free tier) |
+| RDS                            | db.t4g.micro, single-AZ, gp3                          | 15            |
+| Logs, metrics, alarms, secrets | Basic Container Insights, 7 days retention            | ~10           |
+| **Total**                      |                                                       | **~150**      |
+
+Environment can be fully destroyed and recreated (`global` layer is kept): running it only for a demo costs a few dollars per day. Nightly destroy guarantees that a forgotten environment doesn't run for a month.
+
+### ⚖️ Conscious Trade-offs
+
+| Decision                                         | Why                                         | Production alternative                                                          |
+| ------------------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------- |
+| CloudFront -> ALB over HTTP                      | TLS certificate for ALB requires own domain | Route53 domain + ACM certificate on ALB                                         |
+| URL `*.cloudfront.net` changes on recreation     | No domain                                   | Route53 + alias record                                                          |
+| One NAT instance                                 | Cost                                        | NAT per AZ                                                                      |
+| Single-AZ RDS                                    | Cost (Multi-AZ doubles price)               | `multi_az = true`                                                               |
+| No TLS between API and RDS (`rds.force_ssl = 0`) | Application doesn't support TLS             | Fix app, enable `force_ssl`                                                     |
+| SPOT nodes                                       | Cost (~70% cheaper)                         | On-Demand or mixed node groups                                                  |
+| CI role with `AdministratorAccess`               | Simplicity for single-person project        | Separate least-privilege roles for plan / apply / ECR push                      |
+| One environment (`prod`)                         | Cost                                        | `dev` / `stage` / `prod` - layout already supports it (`terraform/live/<env>/`) |
+| EKS API endpoint is public                       | GitHub-hosted runners deploy & verify       | Private endpoint + self-hosted runners in VPC                                   |
+| No WAF on CloudFront                             | Cost (~$6+/month)                           | AWS WAF with managed rule groups                                                |
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.png">
@@ -280,71 +162,132 @@ graph TD
 
 ## 📋 Implementation Progress
 
-### ⚙️ Local Development
-- [x] Linux environment setup
-- [x] PostgreSQL configuration
-- [x] Application runtimes
-- [x] Development workflow
-
 ### 🔄 CI Pipeline
-- [x] Code quality automation
-- [x] Test frameworks
-- [x] Security scanning
-- [x] Container builds
+
+- [x] Lint & format check
+- [x] Test stage
+- [x] Container builds (cached)
+- [x] Vulnerability scanning & reports
+- [x] Keyless push to registry (OIDC)
+- [x] GitOps image tag update
+- [x] Container smoke test
+- [x] Deployment verification
+- [x] Secret & misconfiguration scanning
+- [x] Dependency updates (Renovate)
+- [x] Static code analysis (SonarQube)
 
 ### 🏗️ AWS Infrastructure
-- [x] VPC & Networking
-- [x] EKS deployment
-- [x] RDS configuration
+
+- [x] VPC & networking (2 AZs)
+- [x] EKS cluster & add-ons
+- [x] RDS PostgreSQL
+- [x] HTTPS entrypoint (CloudFront)
+- [x] Remote state with locking
+- [x] Module tests (`terraform test`)
+- [x] Nightly destroy (ephemeral environment)
 
 ### ⚡ Platform Services
-- [x] ArgoCD installation
-- [x] Monitoring stack
-- [x] Logging pipeline
-- [x] Secrets management
-- [x] Security monitoring
+
+- [x] GitOps (ArgoCD)
+- [x] Ingress (AWS Load Balancer Controller)
+- [x] Secrets management (External Secrets + Secrets Manager)
+- [x] Logs & metrics (CloudWatch Container Insights)
+- [x] Alerting (CloudWatch alarms + SNS)
+- [x] ArgoCD AppProject
 
 ### 🚀 Applications
+
 - [x] API service deployment
 - [x] Web UI deployment
+- [x] High availability (2 replicas, PodDisruptionBudget, spread across AZs)
 
 ## 📁 Project Structure
 
 ```
 devops-pet-project/
-├── .github/workflows/          # CI/CD pipeline definitions
-├── apps/                       # Application source code
+├── .github/workflows/          # CI/CD pipelines
+│   ├── app-ci.yaml             # Reusable: lint -> test -> build -> scan -> push -> GitOps
+│   ├── ci-api.yaml             # API pipeline
+│   ├── ci-web.yaml             # Web pipeline
+│   ├── helm.yaml               # Helm lint & kubeconform
+│   ├── infrastructure.yaml     # Terraform checks & tests, apply, destroy, nightly destroy
+│   └── security.yaml           # Secret & misconfiguration scan
+├── .github/renovate.json       # Dependency updates
+├── sonar-project.properties    # SonarQube Cloud project
+├── apps/                       # Application source code (kept as delivered)
 │   ├── api/                    # Backend service
 │   └── web/                    # Frontend application
-├── helm/                       # Kubernetes package configs
+├── helm/charts/                # Helm charts of applications
+│   ├── api/                    # Deployment, Service, PDB, ExternalSecret, NetworkPolicy
+│   └── web/                    # Deployment, Service, PDB, TargetGroupBinding, NetworkPolicy
+├── k8s/argocd/apps/            # ArgoCD app-of-apps & AppProject (created by Terraform)
 ├── terraform/                  # Infrastructure as Code
-│   ├── modules/                # Reusable IaC components
-│   └── environments/           # Environment configurations
-├── k8s/                        # Kubernetes resources & ArgoCD
-└── scripts/                    # Automation utilities
+│   ├── modules/                # Reusable modules (no backend/provider), tests/ in each
+│   │   ├── network/            # VPC, subnets, NAT instance
+│   │   ├── eks/                # EKS cluster, node group, add-ons
+│   │   ├── database/           # RDS PostgreSQL
+│   │   ├── edge/               # CloudFront (HTTPS) -> ALB -> target group
+│   │   ├── platform/           # ArgoCD, AWS LB Controller, External Secrets
+│   │   └── monitoring/         # CloudWatch alarms
+│   └── live/                   # Root modules - "terraform apply" runs here
+│       ├── global/             # Shared: ECR, GitHub OIDC, alerts (SNS), budget
+│       └── prod/               # Environment: network -> eks -> database -> edge -> platform -> monitoring
+├── docs/                       # Operations & local development guides
+├── diagram.mmd                 # Architecture diagram (Mermaid)
+└── Makefile                    # Terraform shortcuts
 ```
 
-## 🛠️ Environment Configuration
+## 🛠️ Getting Started
 
-Required variables in `terraform.tfvars`:
+### Prerequisites
 
-```hcl
-region         = "your-region"
-backend_bucket = "your-bucket"
-environment    = "dev" "stage" "prod"
+- AWS account & CLI, Terraform >= 1.10, kubectl
+- S3 bucket for Terraform state (`state_bucket` in `terraform.tfvars`)
 
-db_configuration = {
-  name     = "name-of-db"
-  username = "username"
-  password = "password"
-  port     = 5432
-}
+### 1. Global layer (once, locally)
+
+Set `alert_email` in `terraform/live/global/terraform.tfvars`, then:
+
+```shell
+make apply-global          # ECR, GitHub OIDC, alerts (SNS), budget
+```
+
+Confirm SNS subscription in email. Add output `github_actions_role_arn` as repository variable `AWS_ROLE_ARN` (Settings -> Secrets and variables -> Actions -> Variables).
+
+To use `kubectl` (or `make apply`) locally, add your IAM user/role ARN to `admin_principal_arns` in `terraform/live/prod/eks/terraform.tfvars` - GitHub Actions role is the only admin by default.
+
+SonarQube Cloud: import repository on [sonarcloud.io](https://sonarcloud.io), turn off **Automatic Analysis** (Administration -> Analysis Method - CI-based analysis is used) and add repository secret `SONAR_TOKEN`. Without token the scan is skipped.
+
+Optional: install [Renovate GitHub App](https://github.com/apps/renovate) for dependency update PRs.
+
+### 2. Environment
+
+GitHub Actions -> **Infrastructure** -> Run workflow (`apply`), or locally:
+
+```shell
+make apply ENV=prod        # network -> eks -> database -> edge -> platform -> monitoring
+```
+
+### 3. Applications
+
+GitHub Actions -> **CI - API** and **CI - WEB** -> Run workflow. Images are pushed to ECR, ArgoCD deploys them (until then pods are in `ImagePullBackOff` - expected).
+
+### 4. Open
+
+```shell
+terraform -chdir=terraform/live/prod/edge output url
+```
+
+### Destroy
+
+```shell
+make destroy ENV=prod      # monitoring -> platform -> edge -> database -> eks -> network
 ```
 
 ## 📚 Documentation
 
-- [Local Test Readme](docs/local-tests.md)
-- [Applications Configuration Readme](docs/README.md)
+- [Operations Guide](docs/README.md) - cluster access, ArgoCD, logs, alarms, troubleshooting
+- [Local Development](docs/tests.md) - run applications & PostgreSQL locally
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.png">

@@ -1,0 +1,37 @@
+# AppProject - Security boundary for applications (instead of unrestricted "default" project):
+# only this Git repo, only application namespace, only resource kinds used by charts
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ .Values.project }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # Before Applications
+  finalizers:
+    # Project is deleted only after all its Applications are gone
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Applications of {{ .Values.environment }} environment
+  sourceRepos:
+    - {{ .Values.repoURL }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: {{ .Values.namespace }}
+  # Cluster-scoped - only Namespace (CreateNamespace=true)
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  # Namespaced - only kinds from helm/charts/*
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service
+    - group: policy
+      kind: PodDisruptionBudget
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: external-secrets.io
+      kind: ExternalSecret
+    - group: elbv2.k8s.aws
+      kind: TargetGroupBinding
