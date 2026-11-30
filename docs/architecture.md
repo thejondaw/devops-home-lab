@@ -61,8 +61,7 @@ The environment is ephemeral: created on demand, destroyed nightly. Trade-offs &
 
 ## Getting started on AWS
 
-1. Create S3 bucket for Terraform state (versioning on, public access blocked), set it in `terraform/live/**/backend.tf` & `terraform.tfvars`
-2. Apply `terraform/live/global` locally once (GitHub OIDC role, alerts, budget): `TF_VAR_alert_email=<email> terraform apply`; confirm SNS email
-3. Add output `github_actions_role_arn` as repository variable `AWS_ROLE_ARN`
-4. To use `kubectl` locally add repository variable `ADMIN_PRINCIPAL_ARNS`, e.g. `["arn:aws:iam::<account-id>:user/<name>"]`
-5. Run workflow **Infrastructure** -> `apply` (requires approval of `prod` environment)
+See [Run on AWS](../README.md#run-on-aws): `make bootstrap` once ([scripts/bootstrap.sh](../scripts/bootstrap.sh)), then the **Infrastructure** workflow (`apply` / `destroy`).
+
+- State bucket `devops-lab-tfstate-<account-id>` is passed to `terraform init -backend-config` - no account data in Git
+- Repository variables set by bootstrap: `AWS_ROLE_ARN` (CI role, OIDC), `TF_STATE_BUCKET`, `ADMIN_PRINCIPAL_ARNS` (kubectl access to EKS)

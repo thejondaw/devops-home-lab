@@ -86,6 +86,7 @@ security: ## Blocking checks: secrets (gitleaks), IaC (Checkov, Trivy), Dockerfi
 	hadolint apps/*/Dockerfile
 	actionlint
 	zizmor --min-severity medium .github/workflows
+	shellcheck scripts/*.sh
 
 .PHONY: sast
 sast: ## Report-only: application code (Semgrep), dependencies (npm audit)
@@ -111,6 +112,12 @@ helm-lint: ## Helm lint, kubeconform validation, kube-linter
 .PHONY: diagrams
 diagrams: ## Render docs/diagrams/*.py to PNG (needs uv & graphviz)
 	@for d in docs/diagrams/*.py; do echo "== $$d"; uv run --quiet --no-project --with diagrams python $$d; done
+
+# ===================== AWS SETUP ====================== #
+
+.PHONY: bootstrap
+bootstrap: ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com
+	@ALERT_EMAIL="$(ALERT_EMAIL)" ./scripts/bootstrap.sh
 
 # ====================== RELEASE ======================= #
 

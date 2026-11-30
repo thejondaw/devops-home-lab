@@ -1,7 +1,7 @@
 # S3 Bucket - Backend
 terraform {
+  # bucket - not in Git: terraform init -backend-config="bucket=<name>" (make bootstrap / TF_STATE_BUCKET variable)
   backend "s3" {
-    bucket       = "devops-lab-tfstate-544910c4"
     key          = "prod/database.tfstate"
     region       = "us-east-2"
     encrypt      = true
