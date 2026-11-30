@@ -28,7 +28,7 @@ variable "gitops" {
   description = "Git repository with ArgoCD App of Apps chart"
   type = object({
     repo_url        = string
-    target_revision = optional(string, "master")
+    target_revision = optional(string, "main")
     path            = optional(string, "k8s/argocd/apps")
   })
 }

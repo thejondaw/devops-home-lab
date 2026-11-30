@@ -1,0 +1,120 @@
+# Release - runs when release/* or hotfix/* is merged into main
+#
+# 1. Promote release candidate images: <version>-rc.<sha> -> <version> (same image, not rebuilt)
+# 2. Create tag v<version> & GitHub Release with generated notes
+# 3. Open back-merge PR main -> develop (hotfix & release fixes must reach develop)
+#
+# Production deploy is GitOps: ArgoCD tracks main, helm/charts/*/values.yaml already point to <version>
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch: # Retry failed release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Tag & GitHub Release
+      pull-requests: write # Back-merge PR
+      actions: write # Start CI for back-merge PR
+      id-token: write # OIDC -> AWS (ECR)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION '$version' is not SemVer"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "::notice::Release v$version already exists"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+          # Merge commit of release PR: 2nd parent = last commit of release branch (release candidate)
+          echo "rc_sha=$(git rev-parse --short=7 HEAD^2 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        if: steps.version.outputs.exists != 'true' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      - name: Promote images
+        if: steps.version.outputs.exists != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          RC_SHA: ${{ steps.version.outputs.rc_sha }}
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$AWS_ROLE_ARN" ]; then
+            echo "::warning::Repository variable AWS_ROLE_ARN is not set - images are not promoted"
+            exit 0
+          fi
+          [ -n "$RC_SHA" ] || { echo "::error::HEAD is not a merge commit - merge release PR with 'Create a merge commit'"; exit 1; }
+
+          for app in api web; do
+            repo="devops-lab/$app"
+            if aws ecr describe-images --repository-name "$repo" --image-ids "imageTag=$VERSION" > /dev/null 2>&1; then
+              echo "$repo:$VERSION already exists"
+              continue
+            fi
+            manifest=$(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageTag=$VERSION-rc.$RC_SHA" \
+              --query 'images[0].imageManifest' --output text)
+            if [ -z "$manifest" ] || [ "$manifest" = "None" ]; then
+              echo "::error::Release candidate $repo:$VERSION-rc.$RC_SHA not found - was CI green on release branch?"
+              exit 1
+            fi
+            aws ecr put-image --repository-name "$repo" --image-tag "$VERSION" --image-manifest "$manifest" > /dev/null
+            echo "Promoted $repo:$VERSION-rc.$RC_SHA -> $repo:$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Create GitHub Release
+        if: steps.version.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes --latest
+          echo "### 🚀 Released [v$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Back-merge into develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git fetch origin develop
+          if [ "$(git rev-list --count origin/develop..HEAD)" -eq 0 ]; then
+            echo "develop already contains main"
+            exit 0
+          fi
+          if [ -n "$(gh pr list --base develop --head main --state open --json number --jq '.[].number')" ]; then
+            echo "Back-merge PR already open"
+            exit 0
+          fi
+          gh pr create --base develop --head main \
+            --title "chore(release): back-merge v$VERSION into develop" \
+            --label maintenance \
+            --body "Brings release \`v$VERSION\` (version bump, release & hotfix fixes) back into \`develop\`.
+
+          ⚠️ Merge with **Create a merge commit** (not squash) - otherwise next release PR will conflict."
+          # PRs created by GITHUB_TOKEN don't trigger workflows - start CI for the PR head commit explicitly
+          gh workflow run ci.yaml --ref main

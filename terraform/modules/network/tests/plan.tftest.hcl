@@ -32,7 +32,7 @@ mock_provider "aws" {
 }
 
 variables {
-  name = "devops-pet-project-test"
+  name = "devops-lab-test"
   vpc_configuration = {
     cidr = "10.0.0.0/16"
     azs  = ["us-east-2a", "us-east-2b"]

@@ -16,7 +16,7 @@ variable "state_bucket" {
 variable "ecr_repositories" {
   description = "Names of ECR repositories for application images"
   type        = list(string)
-  default     = ["devops-api", "devops-web"]
+  default     = ["devops-lab/api", "devops-lab/web"]
 }
 
 # Variable - ECR - Images to keep

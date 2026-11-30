@@ -1,9 +1,9 @@
 # CI - Test values (as passed by Terraform)
 images:
-  api: 123456789012.dkr.ecr.us-east-2.amazonaws.com/devops-api
-  web: 123456789012.dkr.ecr.us-east-2.amazonaws.com/devops-web
+  api: 123456789012.dkr.ecr.us-east-2.amazonaws.com/devops-lab/api
+  web: 123456789012.dkr.ecr.us-east-2.amazonaws.com/devops-lab/web
 web:
-  targetGroupArn: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/devops-pet-project-prod-tg/0123456789abcdef
+  targetGroupArn: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/devops-lab-prod-tg/0123456789abcdef
 database:
   host: db.example.com
   name: devopsdb

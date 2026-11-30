@@ -1,0 +1,217 @@
+# Reusable - Application pipeline: lint -> test -> build -> scan -> smoke test -> publish
+#
+# Image tags (ECR repositories are immutable - a tag is never overwritten):
+#   develop           -> dev-<sha>              (latest integrated code)
+#   release/*, hotfix/* -> <version>-rc.<sha>   (release candidate)
+#   main (release)    -> <version>              (promoted from release candidate by release.yaml, not rebuilt)
+#   pull requests     -> not published
+name: App
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: Application directory in apps/ (api, web)
+        type: string
+        required: true
+      port:
+        description: Port the application listens on (smoke test)
+        type: number
+        required: true
+      strict:
+        description: Lint errors, fixable CRITICAL vulnerabilities & failed smoke test block the pipeline
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    name: Lint & test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.app }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/${{ inputs.app }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: ESLint
+        id: lint
+        continue-on-error: ${{ !inputs.strict }}
+        run: npm run lint
+
+      - name: Prettier
+        id: format
+        continue-on-error: ${{ !inputs.strict }}
+        run: npm run format:check
+
+      - name: Jest
+        id: test
+        run: npm test -- --ci --passWithNoTests
+
+      - name: Summary
+        if: always()
+        env:
+          APP: ${{ inputs.app }}
+          LINT: ${{ steps.lint.outcome }}
+          FORMAT: ${{ steps.format.outcome }}
+          TEST: ${{ steps.test.outcome }}
+        run: |
+          icon() { [ "$1" = success ] && echo "✅" || echo "❌"; }
+          {
+            echo "### \`$APP\` - lint & test"
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| ESLint | $(icon "$LINT") $LINT |"
+            echo "| Prettier | $(icon "$FORMAT") $FORMAT |"
+            echo "| Jest | $(icon "$TEST") $TEST |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for check in "ESLint:$LINT" "Prettier:$FORMAT"; do
+            [ "${check#*:}" = failure ] && echo "::warning title=$APP::${check%%:*} found problems (non-blocking, strict=false)"
+          done
+          true
+
+  build:
+    name: Build, scan & publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP: ${{ inputs.app }}
+      PORT: ${{ inputs.port }}
+      IMAGE: devops-lab/${{ inputs.app }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: apps/${{ inputs.app }}
+          load: true
+          tags: ${{ env.IMAGE }}:ci
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ inputs.app }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.app }}
+
+      # Report - every vulnerability, never blocks
+      - name: Trivy - vulnerability report
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:ci
+          severity: CRITICAL,HIGH,MEDIUM
+          format: table
+          output: trivy.txt
+          exit-code: "0"
+
+      - name: Trivy - add report to summary
+        if: always()
+        run: |
+          [ -f trivy.txt ] || exit 0
+          cat trivy.txt
+          {
+            echo "### \`$APP\` - image vulnerabilities"
+            echo "<details><summary>Trivy report</summary>"
+            echo
+            echo '```'
+            head -c 900000 trivy.txt
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Gate - CRITICAL with available fix (strict mode only)
+      - name: Trivy - gate
+        if: inputs.strict
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      # Container starts, answers on its port (any HTTP code - no database in CI) & stops on SIGTERM
+      - name: Smoke test
+        continue-on-error: ${{ !inputs.strict }}
+        run: |
+          docker run -d --name "$APP" -p "$PORT:$PORT" "$IMAGE:ci"
+          code=000
+          for _ in $(seq 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/" || true)
+            [ "$code" != 000 ] && break
+            sleep 1
+          done
+          docker logs "$APP"
+          [ "$code" != 000 ] || { echo "::error title=$APP::Container doesn't answer on port $PORT"; exit 1; }
+          echo "Container answers: HTTP $code"
+
+          start=$(date +%s)
+          docker stop -t 10 "$APP" > /dev/null
+          took=$(( $(date +%s) - start ))
+          [ "$took" -lt 10 ] || { echo "::error title=$APP::Container ignores SIGTERM (killed after ${took}s)"; exit 1; }
+          echo "Stopped gracefully in ${took}s"
+
+      - name: Image tag
+        id: tag
+        if: github.event_name == 'push'
+        run: |
+          sha="${GITHUB_SHA::7}"
+          case "$GITHUB_REF" in
+            refs/heads/develop)                         tag="dev-$sha" ;;
+            refs/heads/release/*|refs/heads/hotfix/*)   tag="$(cat VERSION)-rc.$sha" ;;
+            *)                                          tag="" ;;
+          esac
+          echo "tag=$tag" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Publish skipped
+        if: steps.tag.outputs.tag != '' && vars.AWS_ROLE_ARN == ''
+        run: echo "::notice title=$APP::Repository variable AWS_ROLE_ARN is not set - image is not published"
+
+      - name: Configure AWS credentials (OIDC)
+        if: steps.tag.outputs.tag != '' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      - name: Login to ECR
+        id: ecr
+        if: steps.tag.outputs.tag != '' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+
+      - name: Push image to ECR
+        if: steps.tag.outputs.tag != '' && vars.AWS_ROLE_ARN != ''
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          # Immutable tags - re-run of the same commit doesn't fail
+          if aws ecr describe-images --repository-name "$IMAGE" --image-ids "imageTag=$TAG" > /dev/null 2>&1; then
+            echo "::notice title=$APP::$IMAGE:$TAG already exists"
+            exit 0
+          fi
+          docker tag "$IMAGE:ci" "$REGISTRY/$IMAGE:$TAG"
+          docker push "$REGISTRY/$IMAGE:$TAG"
+          echo "### \`$APP\` - published \`$REGISTRY/$IMAGE:$TAG\`" >> "$GITHUB_STEP_SUMMARY"

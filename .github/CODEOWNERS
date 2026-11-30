@@ -1,0 +1,9 @@
+# Code owners - requested as reviewers automatically (https://docs.github.com/articles/about-code-owners)
+# Last matching pattern wins
+
+*                   @thejondaw
+
+/terraform/         @thejondaw
+/helm/              @thejondaw
+/k8s/               @thejondaw
+/.github/           @thejondaw

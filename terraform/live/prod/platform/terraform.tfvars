@@ -9,7 +9,7 @@ state_bucket = "alexsuff"
 
 # Set - GitOps - ArgoCD App of Apps source
 gitops = {
-  repo_url        = "https://github.com/thejondaw/devops-pet-project.git"
-  target_revision = "master"
+  repo_url        = "https://github.com/thejondaw/devops-lab.git"
+  target_revision = "main"
   path            = "k8s/argocd/apps"
 }

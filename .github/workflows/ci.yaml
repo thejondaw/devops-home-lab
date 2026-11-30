@@ -1,0 +1,120 @@
+# CI - single entrypoint for all checks
+#
+# - Runs on every pull request & on push to long-lived branches
+# - Detects what changed & runs only relevant pipelines (apps, Helm, Terraform)
+# - "CI OK" job aggregates all results - it is the only required status check in branch rulesets
+#   (path filters on required checks leave PRs "waiting" forever - aggregation avoids that)
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main, "release/**", "hotfix/**"]
+  workflow_dispatch: # Runs everything (used by release workflow for back-merge PR)
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      web: ${{ steps.filter.outputs.web }}
+      helm: ${{ steps.filter.outputs.helm }}
+      terraform: ${{ steps.filter.outputs.terraform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Filter paths
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Everything: manual run, release/hotfix branches (release candidate = all images), new branch
+          if [[ "$EVENT" == "workflow_dispatch" || "$BRANCH" == release/* || "$BRANCH" == hotfix/* \
+                || -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$BASE_SHA" 2>/dev/null; then
+            echo "Running all pipelines"
+            for key in api web helm terraform; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+
+          changed=$(git diff --name-only "$BASE_SHA" HEAD)
+          echo "Changed files:"; echo "$changed" | sed 's/^/  /'
+
+          match() { grep -qE "$1" <<< "$changed" && echo true || echo false; }
+          {
+            echo "api=$(match '^apps/api/|^\.github/workflows/(ci|_app)\.yaml$')"
+            echo "web=$(match '^apps/web/|^\.github/workflows/(ci|_app)\.yaml$')"
+            echo "helm=$(match '^helm/|^k8s/|^\.github/workflows/(ci|_helm)\.yaml$')"
+            echo "terraform=$(match '^terraform/|^\.tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  api:
+    name: API
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    uses: ./.github/workflows/_app.yaml
+    permissions:
+      contents: read
+      id-token: write # OIDC -> AWS (push image to ECR)
+    with:
+      app: api
+      port: 3000
+      # false = report problems, don't block (applications are intentionally kept as delivered)
+      strict: false
+
+  web:
+    name: Web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    uses: ./.github/workflows/_app.yaml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      app: web
+      port: 4000
+      strict: false
+
+  helm:
+    name: Helm
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
+    uses: ./.github/workflows/_helm.yaml
+
+  terraform:
+    name: Terraform
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    uses: ./.github/workflows/_terraform.yaml
+
+  security:
+    name: Security
+    uses: ./.github/workflows/_security.yaml
+    secrets: inherit # SONAR_TOKEN (optional)
+
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [changes, api, web, helm, terraform, security]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # "skipped" is fine (nothing changed), "failure" & "cancelled" are not
+          ! echo "$RESULTS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null

@@ -1,6 +1,6 @@
 {
-  "name": "devops_web",
-  "version": "0.0.0",
+  "name": "devops-lab-web",
+  "version": "0.1.0",
   "private": true,
   "scripts": {
     "start": "node ./src/bin/www",

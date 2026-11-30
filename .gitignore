@@ -1,7 +1,36 @@
+# Node.js
 node_modules/
 coverage/
 dist/
 .npm
+junit.xml
+
+# Environment & secrets
 .env
-*.test.js
+.env.*
+*.pem
+
+# Terraform - lock files are committed only for root modules (terraform/live/**)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+terraform/modules/**/.terraform.lock.hcl
+
+# Helm
+helm/charts/*/charts/
+*.tgz
+
+# Editors & OS
 .vscode/
+.idea/
+*.swp
+.DS_Store

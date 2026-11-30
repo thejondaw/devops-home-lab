@@ -1,6 +1,6 @@
 # Variable - Name Prefix
 variable "name" {
-  description = "Name prefix for IAM roles (e.g. devops-pet-project-prod)"
+  description = "Name prefix for IAM roles (e.g. devops-lab-prod)"
   type        = string
 }
 
@@ -57,7 +57,7 @@ variable "gitops" {
   description = "Git repository with ArgoCD App of Apps chart"
   type = object({
     repo_url        = string
-    target_revision = optional(string, "master")
+    target_revision = optional(string, "main")
     path            = optional(string, "k8s/argocd/apps")
   })
 }
