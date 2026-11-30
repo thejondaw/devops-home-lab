@@ -20,7 +20,7 @@ on:
         options: [prod]
         default: prod
   schedule:
-    - cron: "0 22 * * *" # 22:00 UTC
+    - cron: "0 8 * * *" # 08:00 UTC = 02:00-03:00 Chicago
 
 concurrency:
   group: infrastructure-${{ inputs.environment || 'prod' }}
@@ -35,6 +35,8 @@ env:
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
   LAYERS: network eks database edge platform monitoring
+  # Cluster admins for local kubectl - repository variable, keeps account ID out of Git
+  TF_VAR_admin_principal_arns: ${{ vars.ADMIN_PRINCIPAL_ARNS || '[]' }}
 
 jobs:
   terraform:
@@ -92,6 +94,27 @@ jobs:
             esac
             echo "::endgroup::"
           done
+
+      - name: Access summary
+        if: inputs.action == 'apply'
+        run: |
+          out() { terraform -chdir="terraform/live/$ENVIRONMENT/$1" output -raw "$2"; }
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Environment $ENVIRONMENT is up
+
+          **Site:** $(out edge url)
+
+          **ArgoCD** (not public - via port-forward, user \`admin\`):
+
+          \`\`\`shell
+          $(out eks configure_kubectl)
+          kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+          $(out platform argocd_access)
+          # open https://localhost:8080
+          \`\`\`
+
+          Destroy when done: Actions -> Infrastructure -> destroy (or nightly at 08:00 UTC)
+          EOF
 
   nightly-destroy:
     name: Nightly destroy
