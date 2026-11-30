@@ -106,6 +106,12 @@ helm-lint: ## Helm lint, kubeconform validation, kube-linter
 		[ "$$chart" = k8s/argocd/apps/ ] || helm template ci $$chart $$values | kube-linter lint --config .kube-linter.yaml -; \
 	done
 
+# ====================== DIAGRAMS ====================== #
+
+.PHONY: diagrams
+diagrams: ## Render docs/diagrams/*.py to PNG (needs uv & graphviz)
+	@for d in docs/diagrams/*.py; do echo "== $$d"; uv run --quiet --no-project --with diagrams python $$d; done
+
 # ====================== RELEASE ======================= #
 
 .PHONY: version

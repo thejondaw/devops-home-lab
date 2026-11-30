@@ -18,32 +18,11 @@ Terraform · AWS EKS · ArgoCD · Helm · GitHub Actions · DevSecOps
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    U([User]) -->|HTTPS| CF[CloudFront]
-    CF -->|secret header| ALB
-    subgraph AWS["AWS · VPC · 2 AZ"]
-        ALB --> WEB
-        subgraph EKS["EKS · SPOT nodes"]
-            WEB[web x2] --> API[api x2]
-            ARGO[ArgoCD]
-        end
-        API --> RDS[(RDS PostgreSQL)]
-    end
-    GIT[(GitHub)] -.->|GitOps sync| ARGO
-    ARGO -.-> WEB & API
-```
+![Architecture](docs/diagrams/architecture.png)
 
 ## Delivery
 
-```mermaid
-flowchart LR
-    PR[Pull request] --> CI{{CI: test · scan · build}}
-    CI -->|develop| DEV[image dev-sha]
-    CI -->|release/x.y.z| RC[image x.y.z-rc]
-    RC -->|merge to main| REL[Release vX.Y.Z<br/>same image retagged]
-    REL --> ARGO[ArgoCD] --> PROD[EKS prod]
-```
+![Delivery](docs/diagrams/delivery.png)
 
 GitFlow-lite · SemVer · Conventional Commits · images in GHCR & ECR with signed provenance and SBOM · details in [CONTRIBUTING](CONTRIBUTING.md)
 
@@ -88,7 +67,7 @@ helm/charts/     Helm charts of applications
 k8s/argocd/      ArgoCD app-of-apps & AppProject
 terraform/       modules/ (tested) & live/<env>/<layer>
 .github/         CI/CD, release, security workflows
-docs/            architecture & ADRs
+docs/            architecture, ADRs, diagrams (Python code -> PNG)
 ```
 
 [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [ADRs](docs/adr/) · [Security](SECURITY.md)

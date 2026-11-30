@@ -15,22 +15,15 @@ How code gets from an idea to production in this repository.
 
 `main` and `develop` are protected: changes only through pull requests with green CI, no force-push, no deletion.
 
-```mermaid
-gitGraph
-    commit id: "v1.0.0" tag: "v1.0.0"
-    branch develop
-    checkout develop
-    branch feature/login
-    commit id: "feat: login"
-    checkout develop
-    merge feature/login id: "squash"
-    branch release/1.1.0
-    commit id: "chore: bump 1.1.0"
-    commit id: "fix: typo"
-    checkout main
-    merge release/1.1.0 id: "v1.1.0" tag: "v1.1.0"
-    checkout develop
-    merge main id: "back-merge"
+```
+feature/login       ●───●
+                   /     \ squash
+develop    ●──────●───────●────────────────●───▶
+                           \              / back-merge
+release/1.1.0               ●───●───●    /
+                            bump  fix \  /
+main       ●─────────────────────────●──────────▶
+         v1.0.0                    v1.1.0
 ```
 
 ## Everyday work
