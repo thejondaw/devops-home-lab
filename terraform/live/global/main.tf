@@ -99,7 +99,8 @@ resource "aws_iam_role" "github_actions" {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           }
           StringLike = {
-            "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:*"
+            # Immutable subject: repo:<owner>@<owner-id>/<repo>@<repo-id>:... - a recreated repo with the same name gets no access
+            "token.actions.githubusercontent.com:sub" = "${var.github_oidc_subject_prefix}:*"
           }
         }
       }
