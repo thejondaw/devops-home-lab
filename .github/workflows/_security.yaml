@@ -1,0 +1,246 @@
+# Reusable - Repository security
+#
+# | Job                     | What                                                        | Blocks |
+# | ----------------------- | ----------------------------------------------------------- | ------ |
+# | Secrets (gitleaks)      | Secrets in the WHOLE git history, not only current files    | yes    |
+# | Secrets (Trivy)         | Secrets in current files (different rule set)               | yes    |
+# | IaC (Checkov)           | Terraform, Dockerfiles, GitHub Actions - security policies  | yes    |
+# | IaC (Trivy)             | Terraform, Helm charts, Dockerfiles - misconfigurations     | yes    |
+# | Dockerfile (hadolint)   | Dockerfile best practices                                   | yes    |
+# | Workflows               | GitHub Actions: syntax (actionlint), security (zizmor)      | yes    |
+# | SAST (Semgrep)          | Application code: OWASP Top 10, Node.js & Express rules     | no     |
+#
+# Application code (apps/) is reported, not blocked (ADR-0002). Platform code (IaC, CI) is blocked.
+#
+# Accepted findings live in .gitleaksignore, .checkov.yaml, .trivyignore.yaml - each with a reason.
+# A new finding fails CI: fix it or accept it with a reason in a reviewed PR (docs/adr/0006-security-scanning.md).
+# Results are uploaded to GitHub code scanning (Security -> Code scanning) as SARIF.
+name: Security
+
+on:
+  workflow_call:
+    # Scope switches - CI runs a scanner only when its scope changed. Secret scans always run.
+    inputs:
+      iac:
+        description: Checkov & Trivy config (Terraform, Helm, Dockerfiles)
+        type: boolean
+        default: true
+      dockerfile:
+        description: hadolint
+        type: boolean
+        default: true
+      workflows:
+        description: actionlint & zizmor
+        type: boolean
+        default: true
+      sast:
+        description: Semgrep (application code)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  # renovate: datasource=github-releases depName=gitleaks/gitleaks
+  GITLEAKS_VERSION: v8.30.1
+  # renovate: datasource=pypi depName=checkov
+  CHECKOV_VERSION: 3.4.11
+  # renovate: datasource=github-releases depName=hadolint/hadolint
+  HADOLINT_VERSION: v2.15.1
+  # renovate: datasource=github-releases depName=rhysd/actionlint
+  ACTIONLINT_VERSION: v1.7.12
+  # renovate: datasource=pypi depName=zizmor
+  ZIZMOR_VERSION: 1.33.1
+  # renovate: datasource=pypi depName=semgrep
+  SEMGREP_VERSION: 1.187.0
+
+jobs:
+  gitleaks:
+    name: Secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Whole history - a secret deleted in a later commit is still leaked
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          version="${GITLEAKS_VERSION#v}"
+          base="https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$base/gitleaks_${version}_linux_x64.tar.gz"
+          curl -sSfLO "$base/gitleaks_${version}_checksums.txt"
+          grep "gitleaks_${version}_linux_x64.tar.gz" "gitleaks_${version}_checksums.txt" | sha256sum -c -
+          tar -xzf "gitleaks_${version}_linux_x64.tar.gz" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Scan git history
+        run: gitleaks git --redact --verbose --exit-code 1 .
+
+  trivy-secrets:
+    name: Secrets (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan files
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: "1"
+
+  checkov:
+    name: IaC (Checkov)
+    if: inputs.iac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # SARIF -> code scanning
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Checkov
+        run: pipx install "checkov==$CHECKOV_VERSION"
+
+      - name: Scan
+        run: checkov --config-file .checkov.yaml --output cli --output sarif # SARIF -> results.sarif
+
+      - name: Upload to code scanning
+        if: always() && hashFiles('results.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif
+          category: checkov
+
+  trivy-config:
+    name: IaC (Trivy)
+    if: inputs.iac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL,HIGH,MEDIUM
+          trivyignores: .trivyignore.yaml
+          exit-code: "1"
+
+      - name: SARIF report
+        if: always() && github.event.pull_request.head.repo.fork != true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL,HIGH,MEDIUM
+          trivyignores: .trivyignore.yaml
+          format: sarif
+          output: trivy-config.sarif
+          exit-code: "0"
+          skip-setup-trivy: true
+
+      - name: Upload to code scanning
+        if: always() && hashFiles('trivy-config.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+
+  hadolint:
+    name: Dockerfile (hadolint)
+    if: inputs.dockerfile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install hadolint
+        run: |
+          base="https://github.com/hadolint/hadolint/releases/download/$HADOLINT_VERSION"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$base/hadolint-linux-x86_64"
+          curl -sSfL "$base/checksums.sha256" | grep 'hadolint-linux-x86_64$' | sed 's/\*//' | sha256sum -c -
+          install -m 755 hadolint-linux-x86_64 "$RUNNER_TEMP/hadolint"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Lint Dockerfiles
+        run: hadolint apps/*/Dockerfile
+
+  workflows:
+    name: Workflows (actionlint, zizmor)
+    if: inputs.workflows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint
+        run: |
+          version="${ACTIONLINT_VERSION#v}"
+          base="https://github.com/rhysd/actionlint/releases/download/$ACTIONLINT_VERSION"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$base/actionlint_${version}_linux_amd64.tar.gz"
+          curl -sSfL "$base/actionlint_${version}_checksums.txt" | grep "linux_amd64.tar.gz" | sha256sum -c -
+          tar -xzf "actionlint_${version}_linux_amd64.tar.gz" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # Syntax, expressions, shellcheck of "run:" scripts
+      - name: actionlint
+        run: actionlint -color
+
+      # Security: injections, excessive permissions, credential persistence, unpinned & impostor actions
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }} # Online audits: known-vulnerable & impostor action commits
+        run: pipx run "zizmor==$ZIZMOR_VERSION" --min-severity medium --format github .github/workflows
+
+  semgrep:
+    name: SAST (Semgrep)
+    if: inputs.sast
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Report only - findings in application code don't block (ADR-0002)
+      - name: Scan application code
+        run: |
+          pipx run "semgrep==$SEMGREP_VERSION" scan --metrics=off \
+            --config p/javascript --config p/nodejsscan --config p/expressjs --config p/owasp-top-ten \
+            --exclude node_modules --exclude tests \
+            --sarif-output semgrep.sarif --text apps
+
+      - name: Upload to code scanning
+        if: always() && hashFiles('semgrep.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep

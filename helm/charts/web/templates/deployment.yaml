@@ -32,8 +32,8 @@ spec:
       {{- end }}
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000 # "node" user from node:alpine image
-        runAsGroup: 1000
+        runAsUser: 10001 # High UID - no overlap with host users (image: USER 10001)
+        runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:

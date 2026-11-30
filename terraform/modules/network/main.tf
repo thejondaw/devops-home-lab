@@ -16,6 +16,15 @@ resource "aws_vpc" "main" {
   }
 }
 
+# Default Security Group - no rules: deny all (resources must use explicit security groups)
+resource "aws_default_security_group" "default" {
+  vpc_id = aws_vpc.main.id
+
+  tags = {
+    Name = "${var.name}-default-deny-all"
+  }
+}
+
 # ===================== SUBNETS ====================== #
 
 # Public Subnets - ALB, NAT

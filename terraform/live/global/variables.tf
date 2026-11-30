@@ -16,7 +16,7 @@ variable "state_bucket" {
 variable "ecr_repositories" {
   description = "Names of ECR repositories for application images"
   type        = list(string)
-  default     = ["devops-api", "devops-web"]
+  default     = ["devops-lab/api", "devops-lab/web"]
 }
 
 # Variable - ECR - Images to keep
@@ -28,9 +28,9 @@ variable "ecr_keep_images" {
 
 # ================ GITHUB ACTIONS OIDC =============== #
 
-# Variable - GitHub Repository
-variable "github_repository" {
-  description = "GitHub repository (owner/name) allowed to assume the CI role"
+# Variable - GitHub OIDC subject prefix of the repository allowed to assume the CI role (immutable IDs)
+variable "github_oidc_subject_prefix" {
+  description = "OIDC sub claim prefix of the repository: gh api repos/<owner>/<repo>/actions/oidc/customization/sub -> sub_claim_prefix"
   type        = string
 }
 

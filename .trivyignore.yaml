@@ -1,0 +1,35 @@
+# Trivy - accepted misconfigurations (CI: .github/workflows/_security.yaml, local: make security)
+#
+# Every entry is a conscious decision with a reason. See docs/adr/0005-cost-optimized-single-environment.md
+# and docs/adr/0006-security-scanning.md. Same decisions as in .checkov.yaml.
+
+misconfigurations:
+  - id: AWS-0040
+    statement: EKS public endpoint - GitHub-hosted runners deploy & verify (ADR-0005)
+  - id: AWS-0041
+    statement: EKS public endpoint open CIDR - same as AWS-0040
+  - id: AWS-0039
+    statement: EKS encrypts all Kubernetes API data with KMS by default (since 2025)
+  - id: AWS-0038
+    statement: EKS control plane logs - audit & authenticator enabled, other types are cost
+  - id: AWS-0054
+    statement: CloudFront -> ALB over HTTP - TLS on ALB requires own domain; viewer traffic is HTTPS
+  - id: AWS-0053
+    statement: ALB must be public as CloudFront origin - accepts only CloudFront prefix list + secret header
+  - id: AWS-0011
+    statement: CloudFront WAF - cost (ADR-0005)
+  - id: AWS-0010
+    statement: CloudFront access logs - cost (ADR-0005)
+  - id: AWS-0095
+    statement: SNS encryption - CloudWatch alarms can't publish to topic with AWS managed key
+  - id: AWS-0104
+    paths: ["**/fck-nat/**"]
+    statement: NAT instance must reach the internet - egress 0.0.0.0/0 is its purpose
+  - id: AWS-0176
+    statement: RDS IAM authentication - application uses user/password from Secrets Manager
+  - id: AWS-0177
+    statement: RDS deletion protection - ephemeral environment, configurable per environment
+  - id: AWS-0178
+    statement: VPC flow logs - CloudWatch ingestion cost (ADR-0005)
+  - id: KSV-0125
+    statement: Image registry is ECR, set by ArgoCD from Terraform outputs - chart default is a placeholder

@@ -30,13 +30,13 @@ mock_provider "helm" {}
 mock_provider "kubectl" {}
 
 variables {
-  name                 = "devops-pet-project-prod"
+  name                 = "devops-lab-prod"
   region               = "us-east-2"
-  cluster_name         = "devops-pet-project-prod"
+  cluster_name         = "devops-lab-prod"
   vpc_id               = "vpc-123"
   secrets_manager_arns = ["arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-1"]
   gitops = {
-    repo_url = "https://github.com/thejondaw/devops-pet-project.git"
+    repo_url = "https://github.com/thejondaw/devops-lab.git"
   }
   apps_values = {
     environment = "prod"
@@ -59,7 +59,7 @@ run "argocd_root_app" {
   }
 
   assert {
-    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.targetRevision == "master"
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.targetRevision == "main"
     error_message = "targetRevision default must be applied."
   }
 

@@ -7,6 +7,8 @@ metadata:
     {{- include "api.labels" . | nindent 4 }}
 spec:
   minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  # Evict unhealthy (not Ready) pods even if budget is exhausted - otherwise a broken pod blocks node drain
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       {{- include "api.selectorLabels" . | nindent 6 }}

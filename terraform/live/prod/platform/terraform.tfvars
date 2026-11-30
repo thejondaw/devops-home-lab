@@ -5,11 +5,11 @@ region = "us-east-2"
 environment = "prod"
 
 # Set - S3 Bucket - Terraform State (read outputs of other components)
-state_bucket = "alexsuff"
+state_bucket = "devops-lab-tfstate-544910c4"
 
 # Set - GitOps - ArgoCD App of Apps source
 gitops = {
-  repo_url        = "https://github.com/thejondaw/devops-pet-project.git"
-  target_revision = "master"
+  repo_url        = "https://github.com/thejondaw/devops-lab.git"
+  target_revision = "main"
   path            = "k8s/argocd/apps"
 }

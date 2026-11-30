@@ -5,7 +5,7 @@ provider "aws" {
   # Tags - All Resources
   default_tags {
     tags = {
-      Project     = "devops-pet-project"
+      Project     = "devops-lab"
       Environment = var.environment
       Component   = "network"
       ManagedBy   = "terraform"

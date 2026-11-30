@@ -83,7 +83,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 # IAM Role - GitHub Actions (instead of static access keys)
 resource "aws_iam_role" "github_actions" {
-  name = "github-actions-role"
+  name = "devops-lab-github-actions"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -99,7 +99,8 @@ resource "aws_iam_role" "github_actions" {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           }
           StringLike = {
-            "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:*"
+            # Immutable subject: repo:<owner>@<owner-id>/<repo>@<repo-id>:... - a recreated repo with the same name gets no access
+            "token.actions.githubusercontent.com:sub" = "${var.github_oidc_subject_prefix}:*"
           }
         }
       }
@@ -117,7 +118,7 @@ resource "aws_iam_role_policy_attachment" "github_actions_admin" {
 
 # SNS Topic - Alerts from all environments (global - email subscription survives env recreation)
 resource "aws_sns_topic" "alerts" {
-  name = "devops-pet-project-alerts"
+  name = "devops-lab-alerts"
 }
 
 # Subscription - Email (AWS sends confirmation email once - click the link)
@@ -135,7 +136,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 resource "aws_budgets_budget" "monthly" {
   count = var.alert_email != "" ? 1 : 0
 
-  name         = "devops-pet-project-monthly"
+  name         = "devops-lab-monthly"
   budget_type  = "COST"
   limit_amount = var.budget_limit
   limit_unit   = "USD"

@@ -21,6 +21,10 @@ data "aws_cloudfront_cache_policy" "optimized" {
 }
 
 # Origin Request Policy - Forward headers, cookies & query (except Host - ALB has its own DNS name)
+data "aws_cloudfront_response_headers_policy" "security_headers" {
+  name = "Managed-SecurityHeadersPolicy"
+}
+
 data "aws_cloudfront_origin_request_policy" "all_viewer" {
   name = "Managed-AllViewerExceptHostHeader"
 }
@@ -181,13 +185,14 @@ resource "aws_cloudfront_distribution" "main" {
 
   # Default - Dynamic pages, no cache
   default_cache_behavior {
-    target_origin_id         = "alb"
-    viewer_protocol_policy   = "redirect-to-https"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    compress                 = true
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    target_origin_id           = "alb"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
   }
 
   # Static content - Cached on CloudFront edge
@@ -195,13 +200,14 @@ resource "aws_cloudfront_distribution" "main" {
     for_each = var.cloudfront_configuration.static_paths
 
     content {
-      path_pattern           = ordered_cache_behavior.value
-      target_origin_id       = "alb"
-      viewer_protocol_policy = "redirect-to-https"
-      allowed_methods        = ["GET", "HEAD"]
-      cached_methods         = ["GET", "HEAD"]
-      compress               = true
-      cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = "alb"
+      viewer_protocol_policy     = "redirect-to-https"
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = true
+      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+      response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
     }
   }
 

@@ -1,0 +1,54 @@
+# Reusable - Helm charts: lint & render, validate manifests against Kubernetes & CRD schemas,
+# check Kubernetes best practices & security (kube-linter)
+name: Helm
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # renovate: datasource=github-releases depName=helm/helm
+  HELM_VERSION: v3.20.2
+  # renovate: datasource=github-releases depName=yannh/kubeconform
+  KUBECONFORM_VERSION: v0.8.0
+  # renovate: datasource=github-releases depName=stackrox/kube-linter
+  KUBE_LINTER_VERSION: v0.8.3
+  # No checksums file in kube-linter releases - hash pinned here (update together with version)
+  KUBE_LINTER_SHA256: 1a6d8419b11971372971fdbc22682b684ebfb7cf1c39591662d1b6ca736c41df
+  # Kubernetes version of EKS cluster (terraform/live/*/eks/terraform.tfvars)
+  KUBERNETES_VERSION: 1.36.0
+
+jobs:
+  helm:
+    name: Lint & validate charts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install kubeconform
+        run: |
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" kubeconform
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Install kube-linter
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "https://github.com/stackrox/kube-linter/releases/download/$KUBE_LINTER_VERSION/kube-linter-linux.tar.gz"
+          echo "$KUBE_LINTER_SHA256  kube-linter-linux.tar.gz" | sha256sum -c -
+          tar -xzf kube-linter-linux.tar.gz kube-linter
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # helm lint -> kubeconform (schemas) -> kube-linter (best practices & security)
+      - name: Lint & validate
+        run: make helm-lint

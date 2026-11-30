@@ -1,0 +1,14 @@
+# Architecture Decision Records
+
+Short documents that capture an important decision: context, the decision itself and its consequences. Decisions are not edited after acceptance - a new ADR supersedes the old one.
+
+| ADR | Title | Status |
+| --- | ----- | ------ |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-applications-kept-as-delivered.md) | Applications are kept as delivered | Accepted |
+| [0003](0003-branching-strategy.md) | Branching strategy: GitFlow-lite | Accepted |
+| [0004](0004-gitops-and-image-promotion.md) | GitOps deploy & image promotion | Accepted |
+| [0005](0005-cost-optimized-single-environment.md) | Cost-optimized single environment | Accepted |
+| [0006](0006-security-scanning.md) | Security scanning & accepted risks | Accepted |
+
+New ADR: copy [template.md](template.md), next number, open PR with `docs(adr): ...` title.

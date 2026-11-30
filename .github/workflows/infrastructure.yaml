@@ -1,136 +1,167 @@
+# Infrastructure - apply / destroy environment layers in dependency order
+#
+# - Manual only: environment "prod" requires approval (Settings -> Environments)
+# - Nightly destroy: ephemeral environment - a forgotten cluster doesn't run (and cost) for a month
+#   Disable: repository variable NIGHTLY_DESTROY = false
+# - "global" layer (ECR, GitHub OIDC role, alerts, budget) is applied once locally - CI role lives there
 name: Infrastructure
 
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: "Environment to deploy to"
-        required: true
-        default: "develop"
-        type: choice
-        options: [develop, stage, master]
       action:
-        description: "Action to perform"
-        required: true
+        description: Terraform action
         type: choice
-        options: [apply, destroy]
-        default: "apply"
+        options: [plan, apply, destroy]
+        default: plan
+      environment:
+        description: Environment
+        type: choice
+        options: [prod]
+        default: prod
+  schedule:
+    - cron: "0 8 * * *" # 08:00 UTC = 02:00-03:00 Chicago
+
+concurrency:
+  group: infrastructure-${{ inputs.environment || 'prod' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 env:
-  AWS_REGION: us-east-2
-  TF_BACKEND_BUCKET: alexsuff
-  TARGET_ENV: ${{ github.event.inputs.environment || github.ref_name }}
+  # renovate: datasource=github-releases depName=hashicorp/terraform
+  TF_VERSION: 1.15.3
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  LAYERS: network eks database edge platform monitoring
+  # Cluster admins for local kubectl - repository variable, keeps account ID out of Git
+  TF_VAR_admin_principal_arns: ${{ vars.ADMIN_PRINCIPAL_ARNS || '[]' }}
 
 jobs:
-  tf-format:
+  terraform:
+    name: ${{ inputs.action }} ${{ inputs.environment }}
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
     permissions:
-      contents: write
+      contents: read
+      id-token: write # OIDC -> AWS
+    env:
+      ACTION: ${{ inputs.action }}
+      ENVIRONMENT: ${{ inputs.environment }}
     steps:
-      - uses: actions/checkout@v3
+      - name: Check configuration
+        if: vars.AWS_ROLE_ARN == ''
+        run: |
+          echo "::error::Repository variable AWS_ROLE_ARN is not set - apply terraform/live/global locally first"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.head_ref }}
+          persist-credentials: false
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v2
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
 
-      - name: Terraform Format
-        id: fmt
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      - name: Terraform ${{ inputs.action }}
         run: |
-          terraform fmt -recursive terraform/
-          if [[ -n $(git status --porcelain) ]]; then
-            echo "formatted=true" >> $GITHUB_OUTPUT
-          else
-            echo "formatted=false" >> $GITHUB_OUTPUT
-          fi
+          layers="$LAYERS"
+          # Destroy - reverse order (platform removes ArgoCD apps before EKS is gone)
+          [ "$ACTION" = destroy ] && layers=$(echo "$LAYERS" | tr ' ' '\n' | tac | tr '\n' ' ')
 
-      - name: Commit Format Changes
-        if: steps.fmt.outputs.formatted == 'true'
-        run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add terraform/
-          git commit -m "chore: auto-format terraform files"
-          git push
-
-  tf-lint:
-    needs: tf-format
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-
-      - name: Install TFLint
-        run: |
-          curl -s https://raw.githubusercontent.com/terraform-linters/tflint/master/install_linux.sh | bash
-          tflint --version
-
-      - name: Configure TFLint
-        run: |
-          cat << EOF > .tflint.hcl
-          plugin "aws" {
-            enabled = true
-            version = "0.30.0"
-            source  = "github.com/terraform-linters/tflint-ruleset-aws"
-          }
-          config {
-            call_module_type = "local"
-            force = false
-          }
-          rule "terraform_deprecated_index" { enabled = true }
-          rule "terraform_unused_declarations" { enabled = true }
-          rule "terraform_required_version" { enabled = true }
-          rule "terraform_required_providers" { enabled = true }
-          rule "terraform_naming_convention" {
-            enabled = true
-            format = "snake_case"
-          }
-          EOF
-
-      - name: Run TFLint
-        run: |
-          tflint --init
-          for module in terraform/modules/*; do
-            if [ -d "$module" ]; then
-              echo "Analyzing module: $module"
-              tflint --chdir="$module" --format=compact
-            fi
+          for layer in $layers; do
+            dir="terraform/live/$ENVIRONMENT/$layer"
+            echo "::group::$ACTION $layer"
+            terraform -chdir="$dir" init
+            case "$ACTION" in
+              # Plan of next layers needs outputs of previous ones - plan stops at first layer with changes
+              plan)    terraform -chdir="$dir" plan -detailed-exitcode -lock=false && rc=0 || rc=$?
+                       [ "$rc" -eq 1 ] && exit 1
+                       [ "$rc" -eq 2 ] && { echo "::notice::$layer has changes - next layers are not planned"; echo "::endgroup::"; break; } ;;
+              apply)   terraform -chdir="$dir" apply -auto-approve ;;
+              destroy) terraform -chdir="$dir" destroy -auto-approve ;;
+            esac
+            echo "::endgroup::"
           done
 
-  deploy:
-    needs: tf-lint
-    runs-on: ubuntu-latest
-    environment: ${{ github.event.inputs.environment || github.ref_name }}
-    strategy:
-      matrix:
-        module: ${{ github.event.inputs.action == 'destroy' && fromJSON('["tools","rds","eks","vpc","backend"]') || fromJSON('["backend","vpc","eks","rds","tools"]') }}
-      fail-fast: true
-      max-parallel: 1
-    steps:
-      - uses: actions/checkout@v3
+      - name: Access summary
+        if: inputs.action == 'apply'
+        run: |
+          out() { terraform -chdir="terraform/live/$ENVIRONMENT/$1" output -raw "$2"; }
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Environment $ENVIRONMENT is up
 
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
+          **Site:** $(out edge url)
+
+          **ArgoCD** (not public - via port-forward, user \`admin\`):
+
+          \`\`\`shell
+          $(out eks configure_kubectl)
+          kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+          $(out platform argocd_access)
+          # open https://localhost:8080
+          \`\`\`
+
+          Destroy when done: Actions -> Infrastructure -> destroy (or nightly at 08:00 UTC)
+          EOF
+
+  nightly-destroy:
+    name: Nightly destroy
+    if: github.event_name == 'schedule' && vars.AWS_ROLE_ARN != '' && vars.NIGHTLY_DESTROY != 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC -> AWS
+    env:
+      ENVIRONMENT: prod
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      - name: Check if environment is up
+        id: check
+        run: |
+          if aws ec2 describe-vpcs --filters "Name=tag:Project,Values=devops-lab" "Name=tag:Environment,Values=$ENVIRONMENT" \
+               --query 'length(Vpcs)' --output text | grep -qv '^0$'; then
+            echo "up=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Environment $ENVIRONMENT is down - nothing to destroy"
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.up == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v2
+        if: steps.check.outputs.up == 'true'
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
 
-      - name: Deploy Module
-        working-directory: terraform/modules/${{ matrix.module }}
-        env:
-          IS_BACKEND: ${{ matrix.module == 'backend' }}
-          ACTION: ${{ github.event.inputs.action || 'apply' }}
+      - name: Terraform destroy
+        if: steps.check.outputs.up == 'true'
         run: |
-          if [[ "$IS_BACKEND" == "true" ]]; then
-            terraform init
-          else
-            terraform init \
-              -backend-config="bucket=${{ env.TF_BACKEND_BUCKET }}" \
-              -backend-config="key=environments/${{ env.TARGET_ENV }}/${{ matrix.module }}.tfstate" \
-              -backend-config="region=${{ env.AWS_REGION }}"
-          fi
-          terraform validate
-          terraform ${{ env.ACTION }} -auto-approve -var-file=../../environments/${{ env.TARGET_ENV }}/terraform.tfvars
+          for layer in $(echo "$LAYERS" | tr ' ' '\n' | tac); do
+            dir="terraform/live/$ENVIRONMENT/$layer"
+            echo "::group::destroy $layer"
+            terraform -chdir="$dir" init
+            terraform -chdir="$dir" destroy -auto-approve
+            echo "::endgroup::"
+          done

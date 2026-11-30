@@ -23,6 +23,16 @@ resource "aws_db_parameter_group" "postgresql" {
   }
 }
 
+# ===================== LOGS ========================= #
+
+# Log Groups - created before RDS exports logs (otherwise RDS creates them with infinite retention)
+resource "aws_cloudwatch_log_group" "postgresql" {
+  for_each = toset(["postgresql", "upgrade"])
+
+  name              = "/aws/rds/instance/${var.name}-postgres/${each.key}"
+  retention_in_days = 7
+}
+
 # ================== RDS INSTANCE ==================== #
 
 # PostgreSQL Instance - Cost-effective settings
@@ -69,6 +79,12 @@ resource "aws_db_instance" "postgresql" {
 
   # Parameters
   parameter_group_name = aws_db_parameter_group.postgresql.name
+
+  # Logs - PostgreSQL & upgrade logs to CloudWatch (errors, slow queries, failed logins)
+  enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
+  copy_tags_to_snapshot           = true
+
+  depends_on = [aws_cloudwatch_log_group.postgresql]
 
   tags = {
     Name = "${var.name}-postgres"

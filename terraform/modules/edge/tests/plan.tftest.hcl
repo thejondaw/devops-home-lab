@@ -11,6 +11,11 @@ mock_provider "aws" {
       id = "cache-policy-id"
     }
   }
+  mock_data "aws_cloudfront_response_headers_policy" {
+    defaults = {
+      id = "response-headers-policy-id"
+    }
+  }
   mock_data "aws_cloudfront_origin_request_policy" {
     defaults = {
       id = "origin-request-policy-id"
@@ -27,7 +32,7 @@ mock_provider "aws" {
 mock_provider "random" {}
 
 variables {
-  name                      = "devops-pet-project-prod"
+  name                      = "devops-lab-prod"
   vpc_id                    = "vpc-123"
   public_subnet_ids         = ["subnet-1", "subnet-2"]
   backend_security_group_id = "sg-cluster"
