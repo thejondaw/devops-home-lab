@@ -37,6 +37,9 @@ resource "helm_release" "argocd" {
           memory: 64Mi
   EOF
   ]
+
+  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  depends_on = [helm_release.aws_lb_controller]
 }
 
 # ===== AWS Load Balancer Controller ===== #
@@ -118,7 +121,8 @@ resource "helm_release" "external_secrets" {
   EOF
   ]
 
-  depends_on = [module.external_secrets_pod_identity]
+  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  depends_on = [module.external_secrets_pod_identity, helm_release.aws_lb_controller]
 }
 
 # ClusterSecretStore - AWS Secrets Manager (used by ExternalSecret in any namespace)
@@ -160,6 +164,9 @@ resource "helm_release" "reloader" {
             memory: 32Mi
   EOF
   ]
+
+  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  depends_on = [helm_release.aws_lb_controller]
 }
 
 # ========== ArgoCD - App of Apps ========== #
