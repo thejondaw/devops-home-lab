@@ -19,6 +19,24 @@ name: Security
 
 on:
   workflow_call:
+    # Scope switches - CI runs a scanner only when its scope changed. Secret scans always run.
+    inputs:
+      iac:
+        description: Checkov & Trivy config (Terraform, Helm, Dockerfiles)
+        type: boolean
+        default: true
+      dockerfile:
+        description: hadolint
+        type: boolean
+        default: true
+      workflows:
+        description: actionlint & zizmor
+        type: boolean
+        default: true
+      sast:
+        description: Semgrep (application code)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -81,6 +99,7 @@ jobs:
 
   checkov:
     name: IaC (Checkov)
+    if: inputs.iac
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -106,6 +125,7 @@ jobs:
 
   trivy-config:
     name: IaC (Trivy)
+    if: inputs.iac
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -147,6 +167,7 @@ jobs:
 
   hadolint:
     name: Dockerfile (hadolint)
+    if: inputs.dockerfile
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -168,6 +189,7 @@ jobs:
 
   workflows:
     name: Workflows (actionlint, zizmor)
+    if: inputs.workflows
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -197,6 +219,7 @@ jobs:
 
   semgrep:
     name: SAST (Semgrep)
+    if: inputs.sast
     runs-on: ubuntu-latest
     permissions:
       contents: read

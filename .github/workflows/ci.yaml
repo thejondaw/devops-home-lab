@@ -28,6 +28,10 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       helm: ${{ steps.filter.outputs.helm }}
       terraform: ${{ steps.filter.outputs.terraform }}
+      iac: ${{ steps.filter.outputs.iac }}
+      dockerfile: ${{ steps.filter.outputs.dockerfile }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+      sast: ${{ steps.filter.outputs.sast }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,7 +50,7 @@ jobs:
           if [[ "$EVENT" == "workflow_dispatch" || "$BRANCH" == release/* || "$BRANCH" == hotfix/* \
                 || -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$BASE_SHA" 2>/dev/null; then
             echo "Running all pipelines"
-            for key in api web helm terraform; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            for key in api web helm terraform iac dockerfile workflows sast; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
 
@@ -59,6 +63,11 @@ jobs:
             echo "web=$(match '^apps/web/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "helm=$(match '^helm/|^k8s/|^\.github/workflows/(ci|_helm)\.yaml$')"
             echo "terraform=$(match '^terraform/|^\.tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
+            # Security scanners - only when their scope changed (secret scans always run)
+            echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.checkov\.yaml$|^\.trivyignore\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
+            echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^\.hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
+            echo "workflows=$(match '^\.github/workflows/|^\.github/actions/')"
+            echo "sast=$(match '^apps/[^/]+/src/|^\.github/workflows/(ci|_security)\.yaml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
   api:
@@ -108,10 +117,16 @@ jobs:
 
   security:
     name: Security
+    needs: changes
     uses: ./.github/workflows/_security.yaml
     permissions:
       contents: read
       security-events: write # SARIF -> Security -> Code scanning
+    with:
+      iac: ${{ needs.changes.outputs.iac == 'true' }}
+      dockerfile: ${{ needs.changes.outputs.dockerfile == 'true' }}
+      workflows: ${{ needs.changes.outputs.workflows == 'true' }}
+      sast: ${{ needs.changes.outputs.sast == 'true' }}
 
   # End-to-end: real images, real PostgreSQL - the whole chain web -> api -> database (docker-compose.yaml)
   e2e:
