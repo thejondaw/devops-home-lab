@@ -1,9 +1,9 @@
 # Git - Source of Applications
-repoURL: https://github.com/thejondaw/devops-pet-project.git
-targetRevision: master
+repoURL: https://github.com/thejondaw/devops-lab.git
+targetRevision: main
 
 # ArgoCD Project - restricts repo, namespace & resource kinds of Applications
-project: devops-pet-project
+project: devops-lab
 
 # Environment - set by Terraform (live/<env>/platform)
 environment: prod

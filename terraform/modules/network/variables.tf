@@ -1,6 +1,6 @@
 # Variable - Name Prefix
 variable "name" {
-  description = "Name prefix for all resources (e.g. devops-pet-project-prod)"
+  description = "Name prefix for all resources (e.g. devops-lab-prod)"
   type        = string
 }
 

@@ -1,6 +1,6 @@
 locals {
   # Name prefix - All Resources
-  name = "devops-pet-project-${var.environment}"
+  name = "devops-lab-${var.environment}"
 
   # Outputs - Global, Network, EKS, Database & Edge components
   global   = data.terraform_remote_state.global.outputs
@@ -92,8 +92,8 @@ module "platform" {
   apps_values = {
     environment = var.environment
     images = {
-      api = local.global.ecr_repository_urls["devops-api"]
-      web = local.global.ecr_repository_urls["devops-web"]
+      api = local.global.ecr_repository_urls["devops-lab/api"]
+      web = local.global.ecr_repository_urls["devops-lab/web"]
     }
     web = {
       targetGroupArn = local.edge.target_group_arn

@@ -1,6 +1,6 @@
 locals {
   # Name prefix - All Resources
-  name = "devops-pet-project-${var.environment}"
+  name = "devops-lab-${var.environment}"
 }
 
 # Network - VPC, Subnets, IGW, NAT Instance

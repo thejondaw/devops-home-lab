@@ -5,7 +5,7 @@ region = "us-east-2"
 state_bucket = "alexsuff"
 
 # Set - GitHub Repository (OIDC role for GitHub Actions)
-github_repository = "thejondaw/devops-pet-project"
+github_repository = "thejondaw/devops-lab"
 
 # Set - Alerts & Budget email (empty = no email subscription & no budget)
 alert_email = ""

@@ -3,13 +3,13 @@
 mock_provider "aws" {}
 
 variables {
-  name          = "devops-pet-project-prod"
-  sns_topic_arn = "arn:aws:sns:us-east-2:123456789012:devops-pet-project-alerts"
-  cluster_name  = "devops-pet-project-prod"
-  db_identifier = "devops-pet-project-prod-db"
+  name          = "devops-lab-prod"
+  sns_topic_arn = "arn:aws:sns:us-east-2:123456789012:devops-lab-alerts"
+  cluster_name  = "devops-lab-prod"
+  db_identifier = "devops-lab-prod-db"
   alb = {
-    arn_suffix              = "app/devops-pet-project-prod-alb/1"
-    target_group_arn_suffix = "targetgroup/devops-pet-project-prod-tg/2"
+    arn_suffix              = "app/devops-lab-prod-alb/1"
+    target_group_arn_suffix = "targetgroup/devops-lab-prod-tg/2"
   }
 }
 

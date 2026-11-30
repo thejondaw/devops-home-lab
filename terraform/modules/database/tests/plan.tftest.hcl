@@ -3,7 +3,7 @@
 mock_provider "aws" {}
 
 variables {
-  name                       = "devops-pet-project-test"
+  name                       = "devops-lab-test"
   vpc_id                     = "vpc-123"
   subnet_ids                 = ["subnet-1", "subnet-2"]
   allowed_security_group_ids = ["sg-123"]

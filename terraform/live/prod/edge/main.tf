@@ -1,6 +1,6 @@
 locals {
   # Name prefix - All Resources
-  name = "devops-pet-project-${var.environment}"
+  name = "devops-lab-${var.environment}"
 
   # Outputs - Network & EKS components
   network = data.terraform_remote_state.network.outputs
