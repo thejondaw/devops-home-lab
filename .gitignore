@@ -34,3 +34,7 @@ helm/charts/*/charts/
 .idea/
 *.swp
 .DS_Store
+
+# Security scanner reports
+*.sarif
+reports/

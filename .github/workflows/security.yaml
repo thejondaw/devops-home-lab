@@ -13,4 +13,6 @@ jobs:
   security:
     name: Security
     uses: ./.github/workflows/_security.yaml
-    secrets: inherit
+    permissions:
+      contents: read
+      security-events: write

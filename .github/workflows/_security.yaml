@@ -1,18 +1,56 @@
-# Reusable - Repository security: secrets (blocking), IaC misconfigurations (report), SonarQube Cloud (optional)
+# Reusable - Repository security
+#
+# | Job                     | What                                                        | Blocks |
+# | ----------------------- | ----------------------------------------------------------- | ------ |
+# | Secrets (gitleaks)      | Secrets in the WHOLE git history, not only current files    | yes    |
+# | Secrets (Trivy)         | Secrets in current files (different rule set)               | yes    |
+# | IaC (Checkov)           | Terraform, Dockerfiles, GitHub Actions - security policies  | yes    |
+# | IaC (Trivy)             | Terraform, Helm charts, Dockerfiles - misconfigurations     | yes    |
+#
+# Accepted findings live in .gitleaksignore, .checkov.yaml, .trivyignore.yaml - each with a reason.
+# A new finding fails CI: fix it or accept it with a reason in a reviewed PR (docs/adr/0006-security-scanning.md).
+# Results are uploaded to GitHub code scanning (Security -> Code scanning) as SARIF.
 name: Security
 
 on:
   workflow_call:
-    secrets:
-      SONAR_TOKEN:
-        required: false
 
 permissions:
   contents: read
 
+env:
+  # renovate: datasource=github-releases depName=gitleaks/gitleaks
+  GITLEAKS_VERSION: v8.30.1
+  # renovate: datasource=pypi depName=checkov
+  CHECKOV_VERSION: 3.4.11
+
 jobs:
-  secrets:
-    name: Secret scan
+  gitleaks:
+    name: Secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Whole history - a secret deleted in a later commit is still leaked
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          version="${GITLEAKS_VERSION#v}"
+          base="https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$base/gitleaks_${version}_linux_x64.tar.gz"
+          curl -sSfLO "$base/gitleaks_${version}_checksums.txt"
+          grep "gitleaks_${version}_linux_x64.tar.gz" "gitleaks_${version}_checksums.txt" | sha256sum -c -
+          tar -xzf "gitleaks_${version}_linux_x64.tar.gz" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Scan git history
+        run: gitleaks git --redact --verbose --exit-code 1 .
+
+  trivy-secrets:
+    name: Secrets (Trivy)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -20,8 +58,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Leaked credential is never acceptable - always blocks
-      - name: Trivy - secrets
+      - name: Scan files
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
@@ -29,58 +66,68 @@ jobs:
           scanners: secret
           exit-code: "1"
 
-  misconfig:
-    name: Misconfiguration scan
+  checkov:
+    name: IaC (Checkov)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # SARIF -> code scanning
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # Terraform, Helm charts, Dockerfiles - report only (conscious trade-offs are documented in docs/adr)
-      - name: Trivy - misconfigurations
+      - name: Install Checkov
+        run: pipx install "checkov==$CHECKOV_VERSION"
+
+      - name: Scan
+        run: checkov --config-file .checkov.yaml --output cli --output sarif # SARIF -> results.sarif
+
+      - name: Upload to code scanning
+        if: always() && hashFiles('results.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif
+          category: checkov
+
+  trivy-config:
+    name: IaC (Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: .
-          severity: CRITICAL,HIGH
-          format: table
-          output: trivy-config.txt
-          exit-code: "0"
+          severity: CRITICAL,HIGH,MEDIUM
+          trivyignores: .trivyignore.yaml
+          exit-code: "1"
 
-      - name: Add report to summary
-        if: always()
-        run: |
-          [ -f trivy-config.txt ] || exit 0
-          cat trivy-config.txt
-          {
-            echo "### Misconfigurations (CRITICAL, HIGH)"
-            echo "<details><summary>Trivy report</summary>"
-            echo
-            echo '```'
-            head -c 900000 trivy-config.txt
-            echo '```'
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  sonar:
-    name: SonarQube Cloud
-    runs-on: ubuntu-latest
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-    steps:
-      - name: Skipped
-        if: env.SONAR_TOKEN == ''
-        run: echo "::notice title=SonarQube::Secret SONAR_TOKEN is not set - analysis skipped"
-
-      - name: Checkout
-        if: env.SONAR_TOKEN != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: SARIF report
+        if: always() && github.event.pull_request.head.repo.fork != true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          fetch-depth: 0 # Blame information for new code detection
-          persist-credentials: false
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL,HIGH,MEDIUM
+          trivyignores: .trivyignore.yaml
+          format: sarif
+          output: trivy-config.sarif
+          exit-code: "0"
+          skip-setup-trivy: true
 
-      - name: Scan
-        if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+      - name: Upload to code scanning
+        if: always() && hashFiles('trivy-config.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config

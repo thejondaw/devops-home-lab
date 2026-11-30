@@ -1,0 +1,24 @@
+# gitleaks - known findings in git history (fingerprint = commit:file:rule:line)
+# History can't be changed without rewriting all commits - see docs/adr/0006-security-scanning.md
+#
+# docs/README.md - HashiCorp Vault unseal keys of a Vault instance destroyed in 2025 (revoked: storage deleted)
+5dc973af1253dc3cf04ce54d6bd7f3adc5c3d9f9:docs/README.md:generic-api-key:72
+5dc973af1253dc3cf04ce54d6bd7f3adc5c3d9f9:docs/README.md:generic-api-key:73
+5dc973af1253dc3cf04ce54d6bd7f3adc5c3d9f9:docs/README.md:generic-api-key:74
+5dc973af1253dc3cf04ce54d6bd7f3adc5c3d9f9:docs/README.md:generic-api-key:75
+5dc973af1253dc3cf04ce54d6bd7f3adc5c3d9f9:docs/README.md:generic-api-key:76
+ffb5cf94eb634e69930391fd877e5339486e5c68:docs/README.md:generic-api-key:68
+ffb5cf94eb634e69930391fd877e5339486e5c68:docs/README.md:generic-api-key:69
+ffb5cf94eb634e69930391fd877e5339486e5c68:docs/README.md:generic-api-key:70
+ffb5cf94eb634e69930391fd877e5339486e5c68:docs/README.md:generic-api-key:71
+ffb5cf94eb634e69930391fd877e5339486e5c68:docs/README.md:generic-api-key:72
+03d1682b19e346664540d2b773e4f05cd192a247:docs/README.md:generic-api-key:74
+03d1682b19e346664540d2b773e4f05cd192a247:docs/README.md:generic-api-key:75
+03d1682b19e346664540d2b773e4f05cd192a247:docs/README.md:generic-api-key:76
+03d1682b19e346664540d2b773e4f05cd192a247:docs/README.md:generic-api-key:77
+03d1682b19e346664540d2b773e4f05cd192a247:docs/README.md:generic-api-key:78
+# terraform/modules/rds/main.tf - placeholder password "password" of early RDS module (replaced by Secrets Manager)
+b2221be64d1f3a902f38804bf632fbd452cecb91:terraform/modules/rds/main.tf:hashicorp-tf-password:13
+f2f57a2102b63eb3b97e2dcd2ac4e688a8a09cc5:terraform/modules/rds/main.tf:hashicorp-tf-password:32
+2b2b0196409b27b1f6ff07367c2a7e07dce98ba3:terraform/modules/rds/main.tf:hashicorp-tf-password:32
+36e5391bc5b76a923e2214b2ba8835da3cbbad9e:terraform/modules/rds/main.tf:hashicorp-tf-password:39
