@@ -5,7 +5,7 @@ Library: https://diagrams.mingrammer.com
 """
 
 from diagrams import Cluster, Diagram, Edge
-from diagrams.aws.compute import EKS, EC2ContainerRegistry
+from diagrams.aws.compute import EKS
 from diagrams.onprem.client import User
 from diagrams.onprem.container import Docker
 from diagrams.onprem.gitops import ArgoCD
@@ -40,7 +40,7 @@ with Diagram(
         scans = Trivy("Security\nscans")
         build = Docker("Build\n+ SBOM")
 
-    registry = EC2ContainerRegistry("GHCR · ECR")
+    registry = Github("GHCR")
 
     release = Github("Release\nvX.Y.Z")
     argocd = ArgoCD("ArgoCD")

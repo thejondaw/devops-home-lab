@@ -66,7 +66,7 @@ jobs:
             # Security scanners - only when their scope changed (secret scans always run)
             echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.checkov\.yaml$|^\.trivyignore\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
             echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^\.hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
-            echo "workflows=$(match '^\.github/workflows/|^\.github/actions/')"
+            echo "workflows=$(match '^\.github/workflows/|^\.github/actions/|^scripts/')"
             echo "sast=$(match '^apps/[^/]+/src/|^\.github/workflows/(ci|_security)\.yaml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -77,7 +77,7 @@ jobs:
     uses: ./.github/workflows/_app.yaml
     permissions:
       contents: read
-      id-token: write # OIDC -> AWS (ECR) & Sigstore (attestations)
+      id-token: write # Sigstore (attestations)
       packages: write # Push to GHCR
       attestations: write # Build provenance & SBOM
       security-events: write # SARIF -> code scanning

@@ -30,7 +30,7 @@ on:
         type: boolean
         default: true
       workflows:
-        description: actionlint & zizmor
+        description: actionlint, zizmor & shellcheck
         type: boolean
         default: true
       sast:
@@ -188,7 +188,7 @@ jobs:
         run: hadolint apps/*/Dockerfile
 
   workflows:
-    name: Workflows (actionlint, zizmor)
+    name: Pipeline & scripts (actionlint, zizmor, shellcheck)
     if: inputs.workflows
     runs-on: ubuntu-latest
     steps:
@@ -216,6 +216,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }} # Online audits: known-vulnerable & impostor action commits
         run: pipx run "zizmor==$ZIZMOR_VERSION" --min-severity medium --format github .github/workflows
+
+      # Shell scripts (bootstrap, version bump) - shellcheck is preinstalled on GitHub runners
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
 
   semgrep:
     name: SAST (Semgrep)

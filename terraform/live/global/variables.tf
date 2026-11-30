@@ -10,22 +10,6 @@ variable "state_bucket" {
   type        = string
 }
 
-# ======================= ECR ======================== #
-
-# Variable - ECR Repositories
-variable "ecr_repositories" {
-  description = "Names of ECR repositories for application images"
-  type        = list(string)
-  default     = ["devops-lab/api", "devops-lab/web"]
-}
-
-# Variable - ECR - Images to keep
-variable "ecr_keep_images" {
-  description = "How many images to keep in each ECR repository"
-  type        = number
-  default     = 20
-}
-
 # ================ GITHUB ACTIONS OIDC =============== #
 
 # Variable - GitHub OIDC subject prefix of the repository allowed to assume the CI role (immutable IDs)

@@ -3,7 +3,7 @@
 # - Manual only: environment "prod" requires approval (Settings -> Environments)
 # - Nightly destroy: ephemeral environment - a forgotten cluster doesn't run (and cost) for a month
 #   Disable: repository variable NIGHTLY_DESTROY = false
-# - "global" layer (ECR, GitHub OIDC role, alerts, budget) is applied once locally - CI role lives there
+# - "global" layer (GitHub OIDC role, alerts, budget) is applied once locally by "make bootstrap" - CI role lives there
 name: Infrastructure
 
 on:
@@ -37,6 +37,9 @@ env:
   LAYERS: network eks database edge platform monitoring
   # Cluster admins for local kubectl - repository variable, keeps account ID out of Git
   TF_VAR_admin_principal_arns: ${{ vars.ADMIN_PRINCIPAL_ARNS || '[]' }}
+  # State bucket - created by "make bootstrap", not in Git (bucket name contains account ID)
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+  TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
 
 jobs:
   terraform:
@@ -52,9 +55,9 @@ jobs:
       ENVIRONMENT: ${{ inputs.environment }}
     steps:
       - name: Check configuration
-        if: vars.AWS_ROLE_ARN == ''
+        if: vars.AWS_ROLE_ARN == '' || vars.TF_STATE_BUCKET == ''
         run: |
-          echo "::error::Repository variable AWS_ROLE_ARN is not set - apply terraform/live/global locally first"
+          echo "::error::Repository variables AWS_ROLE_ARN / TF_STATE_BUCKET are not set - run 'make bootstrap' once (see README)"
           exit 1
 
       - name: Checkout
@@ -83,7 +86,7 @@ jobs:
           for layer in $layers; do
             dir="terraform/live/$ENVIRONMENT/$layer"
             echo "::group::$ACTION $layer"
-            terraform -chdir="$dir" init
+            terraform -chdir="$dir" init -backend-config="bucket=$TF_STATE_BUCKET"
             case "$ACTION" in
               # Plan of next layers needs outputs of previous ones - plan stops at first layer with changes
               plan)    terraform -chdir="$dir" plan -detailed-exitcode -lock=false && rc=0 || rc=$?
@@ -118,7 +121,7 @@ jobs:
 
   nightly-destroy:
     name: Nightly destroy
-    if: github.event_name == 'schedule' && vars.AWS_ROLE_ARN != '' && vars.NIGHTLY_DESTROY != 'false'
+    if: github.event_name == 'schedule' && vars.AWS_ROLE_ARN != '' && vars.TF_STATE_BUCKET != '' && vars.NIGHTLY_DESTROY != 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -161,7 +164,7 @@ jobs:
           for layer in $(echo "$LAYERS" | tr ' ' '\n' | tac); do
             dir="terraform/live/$ENVIRONMENT/$layer"
             echo "::group::destroy $layer"
-            terraform -chdir="$dir" init
+            terraform -chdir="$dir" init -backend-config="bucket=$TF_STATE_BUCKET"
             terraform -chdir="$dir" destroy -auto-approve
             echo "::endgroup::"
           done

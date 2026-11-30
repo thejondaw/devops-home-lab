@@ -10,10 +10,10 @@ podDisruptionBudget:
 topologySpread:
   enabled: true
 
-# Image - repository (ECR URL) is set by ArgoCD root app from Terraform outputs
+# Image - repository (ghcr.io/<owner>/devops-lab/<app>) is set by ArgoCD root app from Terraform
 image:
   repository: devops-lab/web
-  tag: "1.0.2" # Release version - set by scripts/bump-version.sh on release branch
+  tag: "1.1.0" # Release version - set by scripts/bump-version.sh on release branch
   pullPolicy: IfNotPresent
 
 service:

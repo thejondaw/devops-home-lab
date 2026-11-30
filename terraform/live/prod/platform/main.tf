@@ -2,8 +2,7 @@ locals {
   # Name prefix - All Resources
   name = "devops-lab-${var.environment}"
 
-  # Outputs - Global, Network, EKS, Database & Edge components
-  global   = data.terraform_remote_state.global.outputs
+  # Outputs - Network, EKS, Database & Edge components
   network  = data.terraform_remote_state.network.outputs
   eks      = data.terraform_remote_state.eks.outputs
   database = data.terraform_remote_state.database.outputs
@@ -11,17 +10,6 @@ locals {
 }
 
 # =================== REMOTE STATE =================== #
-
-# Fetch - Global outputs (ECR repositories)
-data "terraform_remote_state" "global" {
-  backend = "s3"
-
-  config = {
-    bucket = var.state_bucket
-    key    = "global/terraform.tfstate"
-    region = var.region
-  }
-}
 
 # Fetch - Network outputs
 data "terraform_remote_state" "network" {
@@ -92,8 +80,8 @@ module "platform" {
   apps_values = {
     environment = var.environment
     images = {
-      api = local.global.ecr_repository_urls["devops-lab/api"]
-      web = local.global.ecr_repository_urls["devops-lab/web"]
+      api = "${var.image_registry}/api"
+      web = "${var.image_registry}/web"
     }
     web = {
       targetGroupArn = local.edge.target_group_arn

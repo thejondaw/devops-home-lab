@@ -24,7 +24,7 @@ Terraform · AWS EKS · ArgoCD · Helm · GitHub Actions · DevSecOps
 
 ![Delivery](docs/diagrams/delivery.png)
 
-GitFlow-lite · SemVer · Conventional Commits · images in GHCR & ECR with signed provenance and SBOM · details in [CONTRIBUTING](CONTRIBUTING.md)
+GitFlow-lite · SemVer · Conventional Commits · images in GHCR with signed provenance and SBOM · details in [CONTRIBUTING](CONTRIBUTING.md)
 
 ## DevSecOps pipeline
 
@@ -58,6 +58,30 @@ make up      # web -> api -> PostgreSQL locally: http://localhost:4000
 make check   # everything CI checks
 make help    # all commands
 ```
+
+## Run on AWS
+
+~$0.20/hour while running, **$0 when destroyed**. Needs `aws`, `terraform`, `gh`, `make`.
+
+**Once - prepare the account**
+
+1. AWS Console -> IAM -> Users -> Create user `admin` -> policy `AdministratorAccess` -> Security credentials -> Create access key (CLI)
+2. Then:
+
+```shell
+aws configure                                # access key, region: us-east-2
+gh auth login
+make bootstrap ALERT_EMAIL=you@example.com   # state bucket, CI role, budget, GitHub variables
+```
+
+Confirm the subscription in the email from AWS Notifications.
+
+**Every time - start & stop**
+
+| | GitHub -> Actions -> **Infrastructure** -> Run workflow (branch `main`) | |
+| --- | --- | --- |
+| Start | `apply` -> Review deployments -> **Approve** | ~35 min, Summary shows site URL & ArgoCD access |
+| Stop | `destroy` -> Review deployments -> **Approve** | or automatically every night at 08:00 UTC |
 
 ## Repository
 

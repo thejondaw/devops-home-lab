@@ -32,4 +32,4 @@ misconfigurations:
   - id: AWS-0178
     statement: VPC flow logs - CloudWatch ingestion cost (ADR-0005)
   - id: KSV-0125
-    statement: Image registry is ECR, set by ArgoCD from Terraform outputs - chart default is a placeholder
+    statement: Image registry (GHCR) is set by ArgoCD from Terraform variables - chart default is a placeholder

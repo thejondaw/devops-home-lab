@@ -16,7 +16,7 @@ Reusable modules in `terraform/modules/`, root modules in `terraform/live/<env>/
 
 | Layer | Resources |
 | --- | --- |
-| `global` | ECR repositories, GitHub OIDC role, SNS alerts topic, AWS Budget - never destroyed |
+| `global` | GitHub OIDC role, SNS alerts topic, AWS Budget - never destroyed, costs $0 |
 | `network` | VPC, public / app / database subnets in 2 AZs, fck-nat instance, default SG deny-all |
 | `eks` | EKS 1.36, SPOT node group, add-ons: VPC CNI (network policy), CoreDNS, kube-proxy, Pod Identity, metrics-server, EBS CSI, CloudWatch Observability |
 | `database` | RDS PostgreSQL, parameter group, security group, log groups |
@@ -26,7 +26,7 @@ Reusable modules in `terraform/modules/`, root modules in `terraform/live/<env>/
 
 ## Kubernetes & GitOps
 
-- Terraform installs ArgoCD and the root Application (app-of-apps, `k8s/argocd/apps/`); infrastructure values (ECR URLs, DB endpoint, secret ARN, target group ARN) come from Terraform outputs - no IDs in Git
+- Terraform installs ArgoCD and the root Application (app-of-apps, `k8s/argocd/apps/`); infrastructure values (image registry, DB endpoint, secret ARN, target group ARN) come from Terraform outputs - no IDs in Git
 - `api` deploys before `web` (sync waves), auto-sync with prune & self-heal, AppProject restricts repo, namespace & resource kinds
 - 2 replicas per app spread across AZs & nodes, PodDisruptionBudget - SPOT interruption doesn't take the site down
 - Pod Security Standards `restricted`, NetworkPolicy (only `web` -> `api`), non-root UID 10001, read-only root filesystem, no capabilities, no ServiceAccount token
@@ -61,8 +61,7 @@ The environment is ephemeral: created on demand, destroyed nightly. Trade-offs &
 
 ## Getting started on AWS
 
-1. Create S3 bucket for Terraform state (versioning on, public access blocked), set it in `terraform/live/**/backend.tf` & `terraform.tfvars`
-2. Apply `terraform/live/global` locally once (ECR, GitHub OIDC role, alerts, budget): `TF_VAR_alert_email=<email> terraform apply`; confirm SNS email
-3. Add output `github_actions_role_arn` as repository variable `AWS_ROLE_ARN`
-4. To use `kubectl` locally add repository variable `ADMIN_PRINCIPAL_ARNS`, e.g. `["arn:aws:iam::<account-id>:user/<name>"]`
-5. Run workflow **Infrastructure** -> `apply` (requires approval of `prod` environment)
+See [Run on AWS](../README.md#run-on-aws): `make bootstrap` once ([scripts/bootstrap.sh](../scripts/bootstrap.sh)), then the **Infrastructure** workflow (`apply` / `destroy`).
+
+- State bucket `devops-lab-tfstate-<account-id>` is passed to `terraform init -backend-config` - no account data in Git
+- Repository variables set by bootstrap: `AWS_ROLE_ARN` (CI role, OIDC), `TF_STATE_BUCKET`, `ADMIN_PRINCIPAL_ARNS` (kubectl access to EKS)
