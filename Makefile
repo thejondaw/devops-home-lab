@@ -16,7 +16,7 @@ CRD_SCHEMAS       := https://raw.githubusercontent.com/datreeio/CRDs-catalog/mai
 
 .PHONY: help
 help: ## Show this help
-	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: check
 check: app-lint app-test tf-fmt tf-lint tf-test helm-lint security ## Run all checks (without integration & e2e)
@@ -79,15 +79,23 @@ tf-test: ## Validate & test modules (mocked providers, no AWS access needed)
 # ====================== SECURITY ====================== #
 
 .PHONY: security
-security: ## Secrets in git history (gitleaks), IaC policies (Checkov, Trivy)
+security: ## Blocking checks: secrets (gitleaks), IaC (Checkov, Trivy), Dockerfiles, workflows
 	gitleaks git --redact --exit-code 1 .
 	checkov --config-file .checkov.yaml
 	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --exit-code 1 .
+	hadolint apps/*/Dockerfile
+	actionlint
+	zizmor --min-severity medium .github/workflows
+
+.PHONY: sast
+sast: ## Report-only: application code (Semgrep), dependencies (npm audit)
+	semgrep scan --metrics=off --config p/javascript --config p/nodejsscan --config p/expressjs --config p/owasp-top-ten --exclude node_modules --exclude tests apps || true
+	@for app in $(APPS); do echo "== $$app"; npm --prefix apps/$$app audit --omit=dev || true; done
 
 # ======================== HELM ======================== #
 
 .PHONY: helm-lint
-helm-lint: ## Helm lint & kubeconform validation
+helm-lint: ## Helm lint, kubeconform validation, kube-linter
 	@for chart in $(CHARTS); do \
 		echo "== $$chart"; \
 		values=""; [ -f $$chart/ci/test-values.yaml ] && values="-f $$chart/ci/test-values.yaml"; \
@@ -95,6 +103,7 @@ helm-lint: ## Helm lint & kubeconform validation
 		helm template ci $$chart $$values | kubeconform -strict -summary \
 			-kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+		[ "$$chart" = k8s/argocd/apps/ ] || helm template ci $$chart $$values | kube-linter lint --config .kube-linter.yaml -; \
 	done
 
 # ====================== RELEASE ======================= #

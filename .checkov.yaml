@@ -8,6 +8,7 @@ framework:
   - terraform
   - dockerfile
   - github_actions
+  - helm
 directory:
   - .
 download-external-modules: false
@@ -64,3 +65,9 @@ skip-check:
   - CKV_TF_1     # Module source commit hash - registry modules are pinned by version, updated by Renovate
   - CKV_DOCKER_2 # Dockerfile HEALTHCHECK - ignored by Kubernetes, probes are defined in Helm charts
   - CKV_GHA_7    # workflow_dispatch inputs - SLSA build rule, Infrastructure workflow is not a build
+
+  # ---------- Kubernetes (Helm charts) ----------
+  - CKV_K8S_15   # imagePullPolicy Always - tags are immutable (ECR), IfNotPresent is correct & saves pulls
+  - CKV_K8S_21   # Default namespace - chart has no namespace, ArgoCD deploys into "app"
+  - CKV_K8S_35   # Secrets as env variables - application reads DBUSER/DBPASS from env (ADR-0002)
+  - CKV_K8S_43   # Image digest - immutable tags, digest pinning would need CI commits on every build

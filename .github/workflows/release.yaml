@@ -1,6 +1,6 @@
 # Release - runs when release/* or hotfix/* is merged into main
 #
-# 1. Promote release candidate images: <version>-rc.<sha> -> <version> (same image, not rebuilt)
+# 1. Promote release candidate images: <version>-rc.<sha> -> <version> (same image, not rebuilt) in GHCR & ECR
 # 2. Create tag v<version> & GitHub Release with generated notes
 # 3. Open back-merge PR main -> develop (hotfix & release fixes must reach develop)
 #
@@ -29,6 +29,7 @@ jobs:
       pull-requests: write # Back-merge PR
       actions: write # Start CI for back-merge PR
       id-token: write # OIDC -> AWS (ECR)
+      packages: write # Tag images in GHCR
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,6 +52,28 @@ jobs:
           # Merge commit of release PR: 2nd parent = last commit of release branch (release candidate)
           echo "rc_sha=$(git rev-parse --short=7 HEAD^2 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
 
+      - name: Login to GHCR
+        if: steps.version.outputs.exists != 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Same manifest gets one more tag - digest, provenance & SBOM attestations stay valid
+      - name: Promote images (GHCR)
+        if: steps.version.outputs.exists != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          RC_SHA: ${{ steps.version.outputs.rc_sha }}
+        run: |
+          [ -n "$RC_SHA" ] || { echo "::error::HEAD is not a merge commit - merge release PR with 'Create a merge commit'"; exit 1; }
+          for app in api web; do
+            repo="ghcr.io/${GITHUB_REPOSITORY,,}/$app"
+            docker buildx imagetools create --tag "$repo:$VERSION" "$repo:$VERSION-rc.$RC_SHA"
+            echo "Promoted $repo:$VERSION-rc.$RC_SHA -> $repo:$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
       - name: Configure AWS credentials (OIDC)
         if: steps.version.outputs.exists != 'true' && vars.AWS_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
@@ -58,7 +81,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
 
-      - name: Promote images
+      - name: Promote images (ECR)
         if: steps.version.outputs.exists != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -66,7 +89,7 @@ jobs:
           AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
         run: |
           if [ -z "$AWS_ROLE_ARN" ]; then
-            echo "::warning::Repository variable AWS_ROLE_ARN is not set - images are not promoted"
+            echo "::notice::Repository variable AWS_ROLE_ARN is not set - ECR skipped (GHCR promoted)"
             exit 0
           fi
           [ -n "$RC_SHA" ] || { echo "::error::HEAD is not a merge commit - merge release PR with 'Create a merge commit'"; exit 1; }

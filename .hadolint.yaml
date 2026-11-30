@@ -1,0 +1,6 @@
+# hadolint - Dockerfile linter (CI: .github/workflows/_security.yaml, local: make security)
+failure-threshold: warning
+ignored:
+  # Pin apk package versions - Alpine repositories drop old versions, pinned builds break.
+  # Reproducibility comes from base image pinned by digest (updated by Renovate)
+  - DL3018

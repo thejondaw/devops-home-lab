@@ -2,6 +2,7 @@
 #
 # - Title follows Conventional Commits: PRs into develop are squash-merged, title becomes the commit message
 # - Labels: area (by changed paths) & type (by title) - used to group release notes (.github/release.yml)
+# - Dependency review: vulnerable or badly licensed dependencies ADDED by this PR (report in PR comment)
 name: Pull Request
 
 on:
@@ -72,3 +73,20 @@ jobs:
             [ "$old" != "$label" ] && gh pr edit "$PR" --remove-label "$old" > /dev/null 2>&1 || true
           done
           gh pr edit "$PR" --add-label "$label"
+
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # Summary comment
+    steps:
+      # Warn only: applications are kept as delivered (ADR-0002) - new risks are visible in PR comment
+      - name: Review new dependencies
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          deny-licenses: GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later
+          warn-only: true
+          comment-summary-in-pr: on-failure
+
