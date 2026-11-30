@@ -51,7 +51,7 @@ jobs:
           fi
 
           changed=$(git diff --name-only "$BASE_SHA" HEAD)
-          echo "Changed files:"; echo "$changed" | sed 's/^/  /'
+          echo "Changed files:"; sed 's/^/  /' <<< "$changed"
 
           match() { grep -qE "$1" <<< "$changed" && echo true || echo false; }
           {
