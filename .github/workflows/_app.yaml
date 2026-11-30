@@ -33,6 +33,21 @@ jobs:
     defaults:
       run:
         working-directory: apps/${{ inputs.app }}
+    # PostgreSQL for integration tests - empty image = service is not started (only API talks to database)
+    services:
+      postgres:
+        image: ${{ inputs.app == 'api' && 'postgres:17-alpine' || '' }}
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app # CI only, container lives for this job
+          POSTGRES_DB: devopsdb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d devopsdb"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,9 +74,35 @@ jobs:
         continue-on-error: ${{ !inputs.strict }}
         run: npm run format:check
 
-      - name: Jest
-        id: test
-        run: npm test -- --ci --passWithNoTests
+      # Unit tests always block: they document known bugs with test.failing, so a red test is a NEW problem
+      - name: Unit tests
+        id: unit
+        run: npm run test:coverage -- --ci
+        env:
+          JEST_JUNIT_OUTPUT_NAME: junit-unit.xml
+
+      - name: Integration tests
+        id: integration
+        if: inputs.app == 'api'
+        run: npm run test:integration -- --ci
+        env:
+          JEST_JUNIT_OUTPUT_NAME: junit-integration.xml
+          DBHOST: localhost
+          DBPORT: "5432"
+          DB: devopsdb
+          DBUSER: app
+          DBPASS: app
+
+      - name: Upload test & coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-${{ inputs.app }}
+          path: |
+            apps/${{ inputs.app }}/reports/
+            apps/${{ inputs.app }}/coverage/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Summary
         if: always()
@@ -69,16 +110,24 @@ jobs:
           APP: ${{ inputs.app }}
           LINT: ${{ steps.lint.outcome }}
           FORMAT: ${{ steps.format.outcome }}
-          TEST: ${{ steps.test.outcome }}
+          UNIT: ${{ steps.unit.outcome }}
+          INTEGRATION: ${{ steps.integration.outcome }}
         run: |
-          icon() { [ "$1" = success ] && echo "✅" || echo "❌"; }
+          icon() { case "$1" in success) echo "✅" ;; skipped|"") echo "➖" ;; *) echo "❌" ;; esac; }
+          # Tests count from JUnit reports: "<testsuites name=.. tests="9" failures="0" ..."
+          count() { [ -f "reports/$1" ] && sed -nE '0,/<testsuites/s/.*<testsuites[^>]* tests="([0-9]+)".*/\1 tests/p' "reports/$1"; }
           {
             echo "### \`$APP\` - lint & test"
             echo "| Check | Result |"
             echo "| --- | --- |"
             echo "| ESLint | $(icon "$LINT") $LINT |"
             echo "| Prettier | $(icon "$FORMAT") $FORMAT |"
-            echo "| Jest | $(icon "$TEST") $TEST |"
+            echo "| Unit tests | $(icon "$UNIT") $UNIT $(count junit-unit.xml) |"
+            echo "| Integration tests | $(icon "$INTEGRATION") ${INTEGRATION:-skipped} $(count junit-integration.xml) |"
+            if [ -f coverage/coverage-summary.json ]; then
+              echo
+              echo "**Coverage:** $(jq -r '.total | "lines \(.lines.pct)% · statements \(.statements.pct)% · branches \(.branches.pct)% · functions \(.functions.pct)%"' coverage/coverage-summary.json)"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
           for check in "ESLint:$LINT" "Prettier:$FORMAT"; do
             [ "${check#*:}" = failure ] && echo "::warning title=$APP::${check%%:*} found problems (non-blocking, strict=false)"

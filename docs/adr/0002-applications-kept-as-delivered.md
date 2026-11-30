@@ -11,6 +11,7 @@
 
 - Application source code & npm dependencies are not changed (Renovate ignores npm)
 - CI **detects and reports** every problem (ESLint, Prettier, Trivy, smoke test, SonarQube) but doesn't block - `strict: false` in `.github/workflows/ci.yaml`
+- Tests are added next to the code (`apps/*/tests/`) without changing it. Known bugs are documented as `test.failing(...)`: the test describes correct behavior and is expected to fail - CI stays green, and when a bug is fixed Jest reports it so the test becomes a normal one
 - Packaging is owned by the platform: Dockerfiles are hardened (pinned digest, non-root, no package managers in runtime, `tini`)
 
 ## Consequences
