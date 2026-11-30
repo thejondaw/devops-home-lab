@@ -146,9 +146,12 @@ module "fck_nat" {
   instance_type = var.nat_instance_type
 
   # HA mode - AutoScaling Group recreates instance on failure
-  ha_mode                    = true
-  eip_allocation_ids         = [aws_eip.nat.id]
-  use_default_security_group = false
+  ha_mode            = true
+  eip_allocation_ids = [aws_eip.nat.id]
+
+  # Module's own security group (ingress from VPC, egress to internet) - NOT the VPC default SG, which denies all.
+  # Without it the instance can't reach EC2 API to attach its ENI -> private route is blackholed, nodes can't join EKS
+  use_default_security_group = true
 
   update_route_tables = true
   route_tables_ids = {

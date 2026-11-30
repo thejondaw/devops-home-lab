@@ -13,7 +13,7 @@ topologySpread:
 # Image - repository (ECR URL) is set by ArgoCD root app from Terraform outputs
 image:
   repository: devops-lab/api
-  tag: "1.0.0" # Release version - set by scripts/bump-version.sh on release branch
+  tag: "1.0.1" # Release version - set by scripts/bump-version.sh on release branch
   pullPolicy: IfNotPresent
 
 service:
