@@ -19,10 +19,11 @@ This is a self-learning lab paid from a personal budget. A "real" setup with thr
 | Database | RDS db.t4g.micro, single-AZ | Multi-AZ |
 | HTTPS | CloudFront default certificate (no domain) | Route53 domain + ACM on ALB |
 | Security | No WAF | AWS WAF managed rules |
-| CI role | `AdministratorAccess` | Least-privilege roles for plan / apply / ECR push |
+| Registry | GHCR (public, free) | ECR with immutable tags & VPC endpoints |
+| CI role | `AdministratorAccess` | Least-privilege roles for plan / apply |
 | EKS API | Public endpoint | Private endpoint + self-hosted runners |
 
-- **Ephemeral:** environment is created on demand and destroyed nightly (`Infrastructure` workflow) - only the `global` layer (ECR, OIDC role, alerts, budget) persists
+- **Ephemeral:** environment is created on demand and destroyed nightly (`Infrastructure` workflow) - only the `global` layer (OIDC role, alerts, budget - $0) and the state bucket persist
 
 ## Consequences
 

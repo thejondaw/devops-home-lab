@@ -9,7 +9,7 @@ project: devops-lab
 environment: prod
 namespace: app
 
-# Images - ECR repositories, set by Terraform (tags are set by CI in chart values)
+# Images - GHCR repositories, set by Terraform (tags are set by CI in chart values)
 images:
   api: ""
   web: ""

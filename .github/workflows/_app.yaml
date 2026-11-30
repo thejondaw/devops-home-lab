@@ -1,8 +1,8 @@
 # Reusable - Application pipeline: lint -> test -> build -> scan -> SBOM -> smoke test -> publish -> attest
 #
-# Registries: GitHub Container Registry (ghcr.io/<owner>/devops-lab/<app>) always, AWS ECR when configured
+# Registry: GitHub Container Registry ghcr.io/<owner>/devops-lab/<app> - public & free, EKS pulls without credentials
 #
-# Image tags (ECR repositories are immutable - a tag is never overwritten):
+# Image tags (every tag contains commit sha or version - a published tag is never rebuilt):
 #   develop           -> dev-<sha>              (latest integrated code)
 #   release/*, hotfix/* -> <version>-rc.<sha>   (release candidate)
 #   main (release)    -> <version>              (promoted from release candidate by release.yaml, not rebuilt)
@@ -154,7 +154,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # OIDC -> AWS (ECR) & Sigstore (attestations)
+      id-token: write # Sigstore (attestations)
       packages: write # Push to GitHub Container Registry
       attestations: write # Build provenance & SBOM attestations
       security-events: write # Trivy SARIF -> code scanning
@@ -327,35 +327,3 @@ jobs:
           subject-digest: ${{ steps.ghcr.outputs.digest }}
           sbom-path: sbom-${{ inputs.app }}.cdx.json
           push-to-registry: true
-
-      # AWS ECR - registry of the EKS cluster (only when AWS is configured)
-      - name: ECR skipped
-        if: steps.tag.outputs.tag != '' && vars.AWS_ROLE_ARN == ''
-        run: echo "::notice title=$APP::Repository variable AWS_ROLE_ARN is not set - image is published to GHCR only"
-
-      - name: Configure AWS credentials (OIDC)
-        if: steps.tag.outputs.tag != '' && vars.AWS_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
-
-      - name: Login to ECR
-        id: ecr
-        if: steps.tag.outputs.tag != '' && vars.AWS_ROLE_ARN != ''
-        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
-
-      - name: Push to ECR
-        if: steps.tag.outputs.tag != '' && vars.AWS_ROLE_ARN != ''
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-          TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          # Immutable tags - re-run of the same commit doesn't fail
-          if aws ecr describe-images --repository-name "$IMAGE" --image-ids "imageTag=$TAG" > /dev/null 2>&1; then
-            echo "::notice title=$APP::$IMAGE:$TAG already exists"
-            exit 0
-          fi
-          docker tag "$IMAGE:ci" "$REGISTRY/$IMAGE:$TAG"
-          docker push "$REGISTRY/$IMAGE:$TAG"
-          echo "### \`$APP\` - published \`$REGISTRY/$IMAGE:$TAG\`" >> "$GITHUB_STEP_SUMMARY"

@@ -10,9 +10,9 @@ Deploy must be reproducible & auditable: what runs in the cluster must be visibl
 ## Decision
 
 - **ArgoCD** (app-of-apps, installed by Terraform) syncs `helm/charts/*` from `main` into the cluster. CI never talks to the cluster
-- **Build once, promote:** release branch builds `<version>-rc.<sha>`, release workflow re-tags the same manifest as `<version>` in ECR (no rebuild)
+- **Build once, promote:** release branch builds `<version>-rc.<sha>`, release workflow re-tags the same manifest as `<version>` in GHCR (no rebuild)
 - Production image tag is set in `helm/charts/*/values.yaml` by `scripts/bump-version.sh` on the release branch - it goes through PR review together with the code
-- ECR tags are immutable
+- Registry is GHCR (public, free): nothing to pay or keep between environment runs, no pull secret in the cluster
 
 ## Consequences
 

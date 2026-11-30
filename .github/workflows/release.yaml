@@ -1,6 +1,6 @@
 # Release - runs when release/* or hotfix/* is merged into main
 #
-# 1. Promote release candidate images: <version>-rc.<sha> -> <version> (same image, not rebuilt) in GHCR & ECR
+# 1. Promote release candidate images: <version>-rc.<sha> -> <version> (same image, not rebuilt) in GHCR
 # 2. Create tag v<version> & GitHub Release with generated notes
 # 3. Open back-merge PR main -> develop (hotfix & release fixes must reach develop)
 #
@@ -28,7 +28,6 @@ jobs:
       contents: write # Tag & GitHub Release
       pull-requests: write # Back-merge PR
       actions: write # Start CI for back-merge PR
-      id-token: write # OIDC -> AWS (ECR)
       packages: write # Tag images in GHCR
     steps:
       - name: Checkout
@@ -71,42 +70,6 @@ jobs:
           for app in api web; do
             repo="ghcr.io/${GITHUB_REPOSITORY,,}/$app"
             docker buildx imagetools create --tag "$repo:$VERSION" "$repo:$VERSION-rc.$RC_SHA"
-            echo "Promoted $repo:$VERSION-rc.$RC_SHA -> $repo:$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
-          done
-
-      - name: Configure AWS credentials (OIDC)
-        if: steps.version.outputs.exists != 'true' && vars.AWS_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
-
-      - name: Promote images (ECR)
-        if: steps.version.outputs.exists != 'true'
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          RC_SHA: ${{ steps.version.outputs.rc_sha }}
-          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-        run: |
-          if [ -z "$AWS_ROLE_ARN" ]; then
-            echo "::notice::Repository variable AWS_ROLE_ARN is not set - ECR skipped (GHCR promoted)"
-            exit 0
-          fi
-          [ -n "$RC_SHA" ] || { echo "::error::HEAD is not a merge commit - merge release PR with 'Create a merge commit'"; exit 1; }
-
-          for app in api web; do
-            repo="devops-lab/$app"
-            if aws ecr describe-images --repository-name "$repo" --image-ids "imageTag=$VERSION" > /dev/null 2>&1; then
-              echo "$repo:$VERSION already exists"
-              continue
-            fi
-            manifest=$(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageTag=$VERSION-rc.$RC_SHA" \
-              --query 'images[0].imageManifest' --output text)
-            if [ -z "$manifest" ] || [ "$manifest" = "None" ]; then
-              echo "::error::Release candidate $repo:$VERSION-rc.$RC_SHA not found - was CI green on release branch?"
-              exit 1
-            fi
-            aws ecr put-image --repository-name "$repo" --image-tag "$VERSION" --image-manifest "$manifest" > /dev/null
             echo "Promoted $repo:$VERSION-rc.$RC_SHA -> $repo:$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
