@@ -15,7 +15,8 @@ RUN npm ci --omit=dev && \
 COPY src ./src
 ENV PORT=4000 \
     API_HOST=
-USER node
+# Non-root high UID (no overlap with host users), files stay owned by root = read-only for the app
+USER 10001:10001
 EXPOSE 4000
 # node directly (not npm) - stops on SIGTERM from tini on pod shutdown
 ENTRYPOINT ["/sbin/tini", "--"]
