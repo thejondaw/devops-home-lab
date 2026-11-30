@@ -1,7 +1,7 @@
 # S3 Bucket - Backend
 terraform {
   backend "s3" {
-    bucket       = "alexsuff"
+    bucket       = "devops-lab-tfstate-544910c4"
     key          = "prod/monitoring.tfstate"
     region       = "us-east-2"
     encrypt      = true
