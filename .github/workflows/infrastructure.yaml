@@ -1,0 +1,139 @@
+# Infrastructure - apply / destroy environment layers in dependency order
+#
+# - Manual only: environment "prod" requires approval (Settings -> Environments)
+# - Nightly destroy: ephemeral environment - a forgotten cluster doesn't run (and cost) for a month
+#   Disable: repository variable NIGHTLY_DESTROY = false
+# - "global" layer (ECR, GitHub OIDC role, alerts, budget) is applied once locally - CI role lives there
+name: Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Terraform action
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+      environment:
+        description: Environment
+        type: choice
+        options: [prod]
+        default: prod
+  schedule:
+    - cron: "0 22 * * *" # 22:00 UTC
+
+concurrency:
+  group: infrastructure-${{ inputs.environment || 'prod' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  # renovate: datasource=github-releases depName=hashicorp/terraform
+  TF_VERSION: 1.15.3
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  LAYERS: network eks database edge platform monitoring
+
+jobs:
+  terraform:
+    name: ${{ inputs.action }} ${{ inputs.environment }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      ACTION: ${{ inputs.action }}
+      ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - name: Check configuration
+        if: vars.AWS_ROLE_ARN == ''
+        run: |
+          echo "::error::Repository variable AWS_ROLE_ARN is not set - apply terraform/live/global locally first"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      - name: Terraform ${{ inputs.action }}
+        run: |
+          layers="$LAYERS"
+          # Destroy - reverse order (platform removes ArgoCD apps before EKS is gone)
+          [ "$ACTION" = destroy ] && layers=$(echo "$LAYERS" | tr ' ' '\n' | tac | tr '\n' ' ')
+
+          for layer in $layers; do
+            dir="terraform/live/$ENVIRONMENT/$layer"
+            echo "::group::$ACTION $layer"
+            terraform -chdir="$dir" init
+            case "$ACTION" in
+              # Plan of next layers needs outputs of previous ones - plan stops at first layer with changes
+              plan)    terraform -chdir="$dir" plan -detailed-exitcode -lock=false && rc=0 || rc=$?
+                       [ "$rc" -eq 1 ] && exit 1
+                       [ "$rc" -eq 2 ] && { echo "::notice::$layer has changes - next layers are not planned"; echo "::endgroup::"; break; } ;;
+              apply)   terraform -chdir="$dir" apply -auto-approve ;;
+              destroy) terraform -chdir="$dir" destroy -auto-approve ;;
+            esac
+            echo "::endgroup::"
+          done
+
+  nightly-destroy:
+    name: Nightly destroy
+    if: github.event_name == 'schedule' && vars.AWS_ROLE_ARN != '' && vars.NIGHTLY_DESTROY != 'false'
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: prod
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      - name: Check if environment is up
+        id: check
+        run: |
+          if aws ec2 describe-vpcs --filters "Name=tag:Project,Values=devops-lab" "Name=tag:Environment,Values=$ENVIRONMENT" \
+               --query 'length(Vpcs)' --output text | grep -qv '^0$'; then
+            echo "up=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Environment $ENVIRONMENT is down - nothing to destroy"
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.up == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        if: steps.check.outputs.up == 'true'
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Terraform destroy
+        if: steps.check.outputs.up == 'true'
+        run: |
+          for layer in $(echo "$LAYERS" | tr ' ' '\n' | tac); do
+            dir="terraform/live/$ENVIRONMENT/$layer"
+            echo "::group::destroy $layer"
+            terraform -chdir="$dir" init
+            terraform -chdir="$dir" destroy -auto-approve
+            echo "::endgroup::"
+          done

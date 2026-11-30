@@ -1,0 +1,86 @@
+# Reusable - Repository security: secrets (blocking), IaC misconfigurations (report), SonarQube Cloud (optional)
+name: Security
+
+on:
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Leaked credential is never acceptable - always blocks
+      - name: Trivy - secrets
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: "1"
+
+  misconfig:
+    name: Misconfiguration scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Terraform, Helm charts, Dockerfiles - report only (conscious trade-offs are documented in docs/adr)
+      - name: Trivy - misconfigurations
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          format: table
+          output: trivy-config.txt
+          exit-code: "0"
+
+      - name: Add report to summary
+        if: always()
+        run: |
+          [ -f trivy-config.txt ] || exit 0
+          cat trivy-config.txt
+          {
+            echo "### Misconfigurations (CRITICAL, HIGH)"
+            echo "<details><summary>Trivy report</summary>"
+            echo
+            echo '```'
+            head -c 900000 trivy-config.txt
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sonar:
+    name: SonarQube Cloud
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: Skipped
+        if: env.SONAR_TOKEN == ''
+        run: echo "::notice title=SonarQube::Secret SONAR_TOKEN is not set - analysis skipped"
+
+      - name: Checkout
+        if: env.SONAR_TOKEN != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Blame information for new code detection
+          persist-credentials: false
+
+      - name: Scan
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1

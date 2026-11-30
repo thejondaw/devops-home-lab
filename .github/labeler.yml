@@ -1,0 +1,24 @@
+# Area labels by changed paths (actions/labeler, .github/workflows/pr.yaml)
+api:
+  - changed-files:
+      - any-glob-to-any-file: apps/api/**
+
+web:
+  - changed-files:
+      - any-glob-to-any-file: apps/web/**
+
+infrastructure:
+  - changed-files:
+      - any-glob-to-any-file: [terraform/**, .tflint.hcl]
+
+kubernetes:
+  - changed-files:
+      - any-glob-to-any-file: [helm/**, k8s/**]
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: [.github/**, Makefile, scripts/**]
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md", docs/**]
