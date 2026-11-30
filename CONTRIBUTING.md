@@ -116,14 +116,14 @@ Then the same as release: merge commit into `main` -> automatic release `v1.1.1`
 
 ## Container images
 
-| Branch                  | Image tag            | Published to ECR |
+| Branch                  | Image tag            | Published        |
 | ----------------------- | -------------------- | ---------------- |
 | pull request            | -                    | no (build & scan only) |
 | `develop`               | `dev-<sha>`          | yes              |
 | `release/*`, `hotfix/*` | `<version>-rc.<sha>` | yes              |
 | `main` (release)        | `<version>`          | promoted from rc |
 
-Registries: `ghcr.io/thejondaw/devops-lab/<app>` (always) and AWS ECR `devops-lab/<app>` (when AWS is configured). Tags are immutable - an image with a given tag never changes.
+Registry: `ghcr.io/thejondaw/devops-lab/<app>` - public & free, the cluster pulls without credentials. A published tag is never rebuilt - an image with a given tag never changes.
 
 Every published image has signed build provenance & SBOM attestations:
 

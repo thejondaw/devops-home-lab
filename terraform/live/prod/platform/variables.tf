@@ -21,6 +21,14 @@ variable "state_bucket" {
   type        = string
 }
 
+# ===================== IMAGES ======================= #
+
+# Variable - Image Registry
+variable "image_registry" {
+  description = "Container registry with application images (<registry>/api, <registry>/web) - public GHCR, no pull secret"
+  type        = string
+}
+
 # ===================== GITOPS ======================= #
 
 # Variable - GitOps Source

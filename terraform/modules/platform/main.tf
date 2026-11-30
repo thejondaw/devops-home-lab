@@ -2,10 +2,13 @@
 
 # Helm - ArgoCD (no public LoadBalancer - access via port-forward)
 resource "helm_release" "argocd" {
-  name             = "argocd"
-  repository       = "https://argoproj.github.io/argo-helm"
-  chart            = "argo-cd"
-  version          = var.chart_versions.argocd
+  name       = "argocd"
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argo-cd"
+  version    = var.chart_versions.argocd
+
+  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
+  atomic           = true
   namespace        = "argocd"
   create_namespace = true
 
@@ -68,7 +71,10 @@ resource "helm_release" "aws_lb_controller" {
   repository = "https://aws.github.io/eks-charts"
   chart      = "aws-load-balancer-controller"
   version    = var.chart_versions.aws_load_balancer_controller
-  namespace  = "kube-system"
+
+  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
+  atomic    = true
+  namespace = "kube-system"
 
   values = [<<-EOF
     clusterName: ${var.cluster_name}
@@ -106,10 +112,13 @@ module "external_secrets_pod_identity" {
 
 # Helm - External Secrets Operator (Secrets Manager -> Kubernetes Secrets)
 resource "helm_release" "external_secrets" {
-  name             = "external-secrets"
-  repository       = "https://charts.external-secrets.io"
-  chart            = "external-secrets"
-  version          = var.chart_versions.external_secrets
+  name       = "external-secrets"
+  repository = "https://charts.external-secrets.io"
+  chart      = "external-secrets"
+  version    = var.chart_versions.external_secrets
+
+  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
+  atomic           = true
   namespace        = "external-secrets"
   create_namespace = true
 
@@ -150,7 +159,10 @@ resource "helm_release" "reloader" {
   repository = "https://stakater.github.io/stakater-charts"
   chart      = "reloader"
   version    = var.chart_versions.reloader
-  namespace  = "kube-system"
+
+  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
+  atomic    = true
+  namespace = "kube-system"
 
   values = [<<-EOF
     reloader:

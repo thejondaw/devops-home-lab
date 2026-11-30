@@ -30,7 +30,6 @@ skip-check:
   - CKV2_AWS_28  # ALB WAF - ALB accepts only CloudFront (prefix list + secret header)
   - CKV2_AWS_47  # WAF Log4j rule - no WAF (see above)
   - CKV_AWS_310  # CloudFront origin failover - single region
-  - CKV_AWS_136  # ECR KMS CMK - AES-256 encryption at rest is enabled by default
   - CKV_AWS_158  # CloudWatch Logs KMS CMK - encrypted by default with AWS owned key
   - CKV_AWS_338  # Log retention 1 year - 7 days for the lab
   - CKV_AWS_37   # EKS all control plane log types - audit & authenticator are enabled
@@ -67,7 +66,7 @@ skip-check:
   - CKV_GHA_7    # workflow_dispatch inputs - SLSA build rule, Infrastructure workflow is not a build
 
   # ---------- Kubernetes (Helm charts) ----------
-  - CKV_K8S_15   # imagePullPolicy Always - tags are immutable (ECR), IfNotPresent is correct & saves pulls
+  - CKV_K8S_15   # imagePullPolicy Always - tags contain sha/version and are never rebuilt, IfNotPresent is correct & saves pulls
   - CKV_K8S_21   # Default namespace - chart has no namespace, ArgoCD deploys into "app"
   - CKV_K8S_35   # Secrets as env variables - application reads DBUSER/DBPASS from env (ADR-0002)
   - CKV_K8S_43   # Image digest - immutable tags, digest pinning would need CI commits on every build

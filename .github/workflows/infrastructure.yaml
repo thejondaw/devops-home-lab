@@ -3,7 +3,7 @@
 # - Manual only: environment "prod" requires approval (Settings -> Environments)
 # - Nightly destroy: ephemeral environment - a forgotten cluster doesn't run (and cost) for a month
 #   Disable: repository variable NIGHTLY_DESTROY = false
-# - "global" layer (ECR, GitHub OIDC role, alerts, budget) is applied once locally - CI role lives there
+# - "global" layer (GitHub OIDC role, alerts, budget) is applied once locally - CI role lives there
 name: Infrastructure
 
 on:

@@ -24,7 +24,7 @@ Terraform · AWS EKS · ArgoCD · Helm · GitHub Actions · DevSecOps
 
 ![Delivery](docs/diagrams/delivery.png)
 
-GitFlow-lite · SemVer · Conventional Commits · images in GHCR & ECR with signed provenance and SBOM · details in [CONTRIBUTING](CONTRIBUTING.md)
+GitFlow-lite · SemVer · Conventional Commits · images in GHCR with signed provenance and SBOM · details in [CONTRIBUTING](CONTRIBUTING.md)
 
 ## DevSecOps pipeline
 

@@ -1,9 +1,3 @@
-# Output - ECR - Repository URLs
-output "ecr_repository_urls" {
-  description = "URLs of ECR repositories for application images"
-  value       = { for name, repo in aws_ecr_repository.apps : name => repo.repository_url }
-}
-
 # Output - SNS - Alerts Topic ARN
 output "alerts_topic_arn" {
   description = "SNS topic for CloudWatch alarms"
