@@ -68,7 +68,10 @@ jobs:
     uses: ./.github/workflows/_app.yaml
     permissions:
       contents: read
-      id-token: write # OIDC -> AWS (push image to ECR)
+      id-token: write # OIDC -> AWS (ECR) & Sigstore (attestations)
+      packages: write # Push to GHCR
+      attestations: write # Build provenance & SBOM
+      security-events: write # SARIF -> code scanning
     with:
       app: api
       port: 3000
@@ -83,6 +86,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: write
+      attestations: write
+      security-events: write
     with:
       app: web
       port: 4000
@@ -132,6 +138,33 @@ jobs:
 
       - name: API answers through database
         run: curl -sS --fail --max-time 10 http://localhost:3000/api/status | jq -e '.[0].time'
+
+      # DAST - attacks the running application from outside (headers, cookies, info leaks, XSS hints)
+      # Report only: findings belong to the application (ADR-0002)
+      - name: DAST - OWASP ZAP baseline
+        continue-on-error: true
+        run: |
+          mkdir -p zap && chmod 777 zap
+          docker run --rm --network devops-lab_default -v "$PWD/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
+            zap-baseline.py -t http://web:4000 -r zap-report.html -J zap-report.json -I
+          {
+            echo "### DAST - OWASP ZAP baseline"
+            echo "| Risk | Alert | Instances |"
+            echo "| --- | --- | --- |"
+            jq -r '.site[].alerts[] | "| \(.riskdesc | split(" ")[0]) | \(.name) | \(.count) |"' zap/zap-report.json | sort -t'|' -k2,2 -r
+            echo
+            echo "Full report: artifact **zap-report**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-report
+          path: zap/
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Logs
         if: always()

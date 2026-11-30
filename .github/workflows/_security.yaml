@@ -6,6 +6,11 @@
 # | Secrets (Trivy)         | Secrets in current files (different rule set)               | yes    |
 # | IaC (Checkov)           | Terraform, Dockerfiles, GitHub Actions - security policies  | yes    |
 # | IaC (Trivy)             | Terraform, Helm charts, Dockerfiles - misconfigurations     | yes    |
+# | Dockerfile (hadolint)   | Dockerfile best practices                                   | yes    |
+# | Workflows               | GitHub Actions: syntax (actionlint), security (zizmor)      | yes    |
+# | SAST (Semgrep)          | Application code: OWASP Top 10, Node.js & Express rules     | no     |
+#
+# Application code (apps/) is reported, not blocked (ADR-0002). Platform code (IaC, CI) is blocked.
 #
 # Accepted findings live in .gitleaksignore, .checkov.yaml, .trivyignore.yaml - each with a reason.
 # A new finding fails CI: fix it or accept it with a reason in a reviewed PR (docs/adr/0006-security-scanning.md).
@@ -23,6 +28,14 @@ env:
   GITLEAKS_VERSION: v8.30.1
   # renovate: datasource=pypi depName=checkov
   CHECKOV_VERSION: 3.4.11
+  # renovate: datasource=github-releases depName=hadolint/hadolint
+  HADOLINT_VERSION: v2.15.1
+  # renovate: datasource=github-releases depName=rhysd/actionlint
+  ACTIONLINT_VERSION: v1.7.12
+  # renovate: datasource=pypi depName=zizmor
+  ZIZMOR_VERSION: 1.33.1
+  # renovate: datasource=pypi depName=semgrep
+  SEMGREP_VERSION: 1.187.0
 
 jobs:
   gitleaks:
@@ -131,3 +144,80 @@ jobs:
         with:
           sarif_file: trivy-config.sarif
           category: trivy-config
+
+  hadolint:
+    name: Dockerfile (hadolint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install hadolint
+        run: |
+          base="https://github.com/hadolint/hadolint/releases/download/$HADOLINT_VERSION"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$base/hadolint-linux-x86_64"
+          curl -sSfL "$base/checksums.sha256" | grep 'hadolint-linux-x86_64$' | sed 's/\*//' | sha256sum -c -
+          install -m 755 hadolint-linux-x86_64 "$RUNNER_TEMP/hadolint"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Lint Dockerfiles
+        run: hadolint apps/*/Dockerfile
+
+  workflows:
+    name: Workflows (actionlint, zizmor)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint
+        run: |
+          version="${ACTIONLINT_VERSION#v}"
+          base="https://github.com/rhysd/actionlint/releases/download/$ACTIONLINT_VERSION"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$base/actionlint_${version}_linux_amd64.tar.gz"
+          curl -sSfL "$base/actionlint_${version}_checksums.txt" | grep "linux_amd64.tar.gz" | sha256sum -c -
+          tar -xzf "actionlint_${version}_linux_amd64.tar.gz" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # Syntax, expressions, shellcheck of "run:" scripts
+      - name: actionlint
+        run: actionlint -color
+
+      # Security: injections, excessive permissions, credential persistence, unpinned & impostor actions
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }} # Online audits: known-vulnerable & impostor action commits
+        run: pipx run "zizmor==$ZIZMOR_VERSION" --min-severity medium --format github .github/workflows
+
+  semgrep:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Report only - findings in application code don't block (ADR-0002)
+      - name: Scan application code
+        run: |
+          pipx run "semgrep==$SEMGREP_VERSION" scan --metrics=off \
+            --config p/javascript --config p/nodejsscan --config p/expressjs --config p/owasp-top-ten \
+            --exclude node_modules --exclude tests \
+            --sarif-output semgrep.sarif --text apps
+
+      - name: Upload to code scanning
+        if: always() && hashFiles('semgrep.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep

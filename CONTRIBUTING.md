@@ -130,7 +130,13 @@ Then the same as release: merge commit into `main` -> automatic release `v1.1.1`
 | `release/*`, `hotfix/*` | `<version>-rc.<sha>` | yes              |
 | `main` (release)        | `<version>`          | promoted from rc |
 
-Tags are immutable - an image with a given tag never changes.
+Registries: `ghcr.io/thejondaw/devops-lab/<app>` (always) and AWS ECR `devops-lab/<app>` (when AWS is configured). Tags are immutable - an image with a given tag never changes.
+
+Every published image has signed build provenance & SBOM attestations:
+
+```shell
+gh attestation verify oci://ghcr.io/thejondaw/devops-lab/api:<tag> --repo thejondaw/devops-lab
+```
 
 ## Tests
 
@@ -147,7 +153,9 @@ Local environment: `make up` -> http://localhost:4000, `make down` to stop.
 
 ## Security checks
 
-Every finding blocks CI. Fix it, or accept it with a reason in `.checkov.yaml`, `.trivyignore.yaml` or `.gitleaksignore` in your PR - see [ADR-0006](docs/adr/0006-security-scanning.md). Locally: `make security`.
+Platform code (Terraform, Helm, Dockerfiles, workflows) - every finding blocks CI. Fix it, or accept it with a reason in `.checkov.yaml`, `.trivyignore.yaml`, `.kube-linter.yaml`, `.hadolint.yaml` or `.gitleaksignore` in your PR. Application code - findings are reported (job summary, Security -> Code scanning). See [ADR-0006](docs/adr/0006-security-scanning.md).
+
+Locally: `make security` (blocking checks), `make sast` (application report).
 
 ## Local checks
 
@@ -156,4 +164,4 @@ make help        # all targets
 make check       # everything CI runs
 ```
 
-Required tools: Node.js 22, Docker (or Podman) with compose, Terraform, TFLint, Helm, kubeconform, gitleaks, Checkov, Trivy, make.
+Required tools: Node.js 22, Docker (or Podman) with compose, Terraform, TFLint, Helm, kubeconform, kube-linter, gitleaks, Checkov, Trivy, hadolint, actionlint, zizmor, Semgrep, make.
