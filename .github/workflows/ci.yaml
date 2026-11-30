@@ -55,8 +55,8 @@ jobs:
 
           match() { grep -qE "$1" <<< "$changed" && echo true || echo false; }
           {
-            echo "api=$(match '^apps/api/|^\.github/workflows/(ci|_app)\.yaml$')"
-            echo "web=$(match '^apps/web/|^\.github/workflows/(ci|_app)\.yaml$')"
+            echo "api=$(match '^apps/api/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
+            echo "web=$(match '^apps/web/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "helm=$(match '^helm/|^k8s/|^\.github/workflows/(ci|_helm)\.yaml$')"
             echo "terraform=$(match '^terraform/|^\.tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -103,12 +103,86 @@ jobs:
   security:
     name: Security
     uses: ./.github/workflows/_security.yaml
-    secrets: inherit # SONAR_TOKEN (optional)
+    permissions:
+      contents: read
+      security-events: write # SARIF -> Security -> Code scanning
+
+  # End-to-end: real images, real PostgreSQL - the whole chain web -> api -> database (docker-compose.yaml)
+  e2e:
+    name: E2E
+    needs: [changes, api, web]
+    if: >-
+      always() && !cancelled()
+      && (needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true')
+      && !contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start environment
+        run: docker compose up --detach --build --wait --wait-timeout 180
+
+      - name: Web shows time from database
+        run: |
+          page=$(curl -sS --fail --max-time 10 http://localhost:4000/)
+          echo "$page" | grep -oE "Welcome, it's [^<]+" || { echo "::error::Page has no time from database"; echo "$page"; exit 1; }
+
+      - name: API answers through database
+        run: curl -sS --fail --max-time 10 http://localhost:3000/api/status | jq -e '.[0].time'
+
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color
+
+      - name: Stop environment
+        if: always()
+        run: docker compose down --volumes
+
+  # Static code analysis with test coverage from app jobs (optional - needs SONAR_TOKEN secret)
+  sonar:
+    name: SonarQube Cloud
+    needs: [api, web]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: Skipped
+        if: env.SONAR_TOKEN == ''
+        run: echo "::notice title=SonarQube::Secret SONAR_TOKEN is not set - analysis skipped"
+
+      - name: Checkout
+        if: env.SONAR_TOKEN != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Blame information for new code detection
+          persist-credentials: false
+
+      - name: Download coverage - api
+        if: env.SONAR_TOKEN != '' && needs.api.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reports-api
+          path: apps/api
+
+      - name: Download coverage - web
+        if: env.SONAR_TOKEN != '' && needs.web.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reports-web
+          path: apps/web
+
+      - name: Scan
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
 
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, api, web, helm, terraform, security]
+    needs: [changes, api, web, helm, terraform, security, e2e, sonar]
     runs-on: ubuntu-latest
     steps:
       - name: Check results

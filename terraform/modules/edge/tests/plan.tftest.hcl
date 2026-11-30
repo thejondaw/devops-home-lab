@@ -11,6 +11,11 @@ mock_provider "aws" {
       id = "cache-policy-id"
     }
   }
+  mock_data "aws_cloudfront_response_headers_policy" {
+    defaults = {
+      id = "response-headers-policy-id"
+    }
+  }
   mock_data "aws_cloudfront_origin_request_policy" {
     defaults = {
       id = "origin-request-policy-id"

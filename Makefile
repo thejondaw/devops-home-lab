@@ -19,7 +19,7 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: check
-check: app-lint app-test tf-fmt tf-lint tf-test helm-lint ## Run all checks
+check: app-lint app-test tf-fmt tf-lint tf-test helm-lint security ## Run all checks (without integration & e2e)
 
 # ==================== APPLICATIONS ==================== #
 
@@ -32,8 +32,25 @@ app-lint: ## ESLint & Prettier check
 	@for app in $(APPS); do echo "== $$app"; npm --prefix apps/$$app run lint || true; npm --prefix apps/$$app run format:check || true; done
 
 .PHONY: app-test
-app-test: ## Jest
-	@for app in $(APPS); do npm --prefix apps/$$app test -- --passWithNoTests; done
+app-test: ## Unit tests with coverage
+	@for app in $(APPS); do npm --prefix apps/$$app run test:coverage; done
+
+.PHONY: app-test-integration
+app-test-integration: ## API integration tests against PostgreSQL from docker compose
+	docker compose up --detach --wait postgres
+	DBHOST=localhost DBPORT=5432 DB=devopsdb DBUSER=app DBPASS=app npm --prefix apps/api run test:integration
+
+.PHONY: up
+up: ## Start local environment (http://localhost:4000)
+	docker compose up --detach --build --wait
+
+.PHONY: down
+down: ## Stop local environment & delete database
+	docker compose down --volumes
+
+.PHONY: e2e
+e2e: up ## End-to-end check: web -> api -> PostgreSQL
+	curl -sS --fail http://localhost:4000/ | grep -oE "Welcome, it's [^<]+"
 
 .PHONY: app-build
 app-build: ## Build Docker images (devops-lab/<app>:local)
@@ -58,6 +75,14 @@ tf-test: ## Validate & test modules (mocked providers, no AWS access needed)
 		terraform -chdir=terraform/modules/$$module validate; \
 		terraform -chdir=terraform/modules/$$module test; \
 	done
+
+# ====================== SECURITY ====================== #
+
+.PHONY: security
+security: ## Secrets in git history (gitleaks), IaC policies (Checkov, Trivy)
+	gitleaks git --redact --exit-code 1 .
+	checkov --config-file .checkov.yaml
+	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --exit-code 1 .
 
 # ======================== HELM ======================== #
 

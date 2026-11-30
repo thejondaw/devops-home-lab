@@ -5,3 +5,6 @@ yarn-error.log
 .git
 .env
 *.log
+tests
+coverage
+reports

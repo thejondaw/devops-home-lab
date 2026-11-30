@@ -1,0 +1,66 @@
+# Checkov - IaC security scanner (CI: .github/workflows/_security.yaml, local: make security)
+#
+# Every skipped check is a conscious decision. Reason & production alternative:
+# docs/adr/0005-cost-optimized-single-environment.md, docs/adr/0006-security-scanning.md
+# New findings are NOT skipped silently - fix them or add a reason here in a reviewed PR.
+
+framework:
+  - terraform
+  - dockerfile
+  - github_actions
+directory:
+  - .
+download-external-modules: false
+compact: true
+quiet: true
+
+skip-path:
+  - apps/.*/node_modules
+
+skip-check:
+  # ---------- Cost (ADR-0005): lab budget, production alternative documented ----------
+  - CKV_AWS_157  # RDS Multi-AZ - doubles database price
+  - CKV_AWS_118  # RDS enhanced monitoring - CloudWatch metrics are enough for the lab
+  - CKV_AWS_353  # RDS Performance Insights - replaced by CloudWatch Database Insights
+  - CKV2_AWS_11  # VPC flow logs - CloudWatch ingestion cost
+  - CKV_AWS_91   # ALB access logs - S3 bucket & cost
+  - CKV_AWS_86   # CloudFront access logs - S3 bucket & cost
+  - CKV_AWS_68   # CloudFront WAF - ~$6+/month
+  - CKV2_AWS_28  # ALB WAF - ALB accepts only CloudFront (prefix list + secret header)
+  - CKV2_AWS_47  # WAF Log4j rule - no WAF (see above)
+  - CKV_AWS_310  # CloudFront origin failover - single region
+  - CKV_AWS_136  # ECR KMS CMK - AES-256 encryption at rest is enabled by default
+  - CKV_AWS_158  # CloudWatch Logs KMS CMK - encrypted by default with AWS owned key
+  - CKV_AWS_338  # Log retention 1 year - 7 days for the lab
+  - CKV_AWS_37   # EKS all control plane log types - audit & authenticator are enabled
+
+  # ---------- No own domain: CloudFront default certificate, HTTP to origin ----------
+  - CKV2_AWS_42  # CloudFront custom certificate - requires domain
+  - CKV_AWS_174  # CloudFront TLS 1.2 minimum - not configurable with default certificate
+  - CKV_AWS_2    # ALB HTTPS listener - TLS certificate requires domain; ALB is reachable only from CloudFront
+  - CKV_AWS_103  # ALB TLS 1.2 - no HTTPS listener (see above)
+  - CKV2_AWS_20  # ALB HTTP -> HTTPS redirect - viewer redirect is done by CloudFront
+  - CKV_AWS_378  # ALB HTTP protocol - see CKV_AWS_2
+  - CKV_AWS_260  # ALB SG port 80 from 0.0.0.0/0 - restricted to CloudFront managed prefix list
+  - CKV2_AWS_69  # RDS TLS in transit - application doesn't support TLS (ADR-0002)
+
+  # ---------- Ephemeral environment: destroyed nightly by design ----------
+  - CKV_AWS_293  # RDS deletion protection - environment is recreated, configurable per environment
+  - CKV_AWS_150  # ALB deletion protection - same
+  - CKV_AWS_133  # RDS backup policy - 7 days automated backups are configured (false positive with variable)
+
+  # ---------- By design ----------
+  - CKV_AWS_38   # EKS public endpoint 0.0.0.0/0 - GitHub-hosted runners deploy & verify (ADR-0005)
+  - CKV_AWS_39   # EKS public endpoint - same
+  - CKV_AWS_58   # EKS secrets encryption - EKS encrypts all Kubernetes API data with KMS by default (since 2025)
+  - CKV_AWS_339  # EKS supported version - Checkov's list lags behind EKS releases
+  - CKV_AWS_161  # RDS IAM authentication - application uses user/password from Secrets Manager
+  - CKV_AWS_130  # Public subnets assign public IP - only NAT instance & ALB live there
+  - CKV2_AWS_19  # EIP attached to EC2 - attached by fck-nat module via ENI
+  - CKV_AWS_274  # CI role AdministratorAccess - single-person lab (ADR-0005)
+  - CKV_AWS_26   # SNS encryption - CloudWatch alarms can't publish to topic with AWS managed key
+  - CKV_AWS_305  # CloudFront default root object - application serves "/"
+  - CKV_AWS_374  # CloudFront geo restriction - public site
+  - CKV_TF_1     # Module source commit hash - registry modules are pinned by version, updated by Renovate
+  - CKV_DOCKER_2 # Dockerfile HEALTHCHECK - ignored by Kubernetes, probes are defined in Helm charts
+  - CKV_GHA_7    # workflow_dispatch inputs - SLSA build rule, Infrastructure workflow is not a build

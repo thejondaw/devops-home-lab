@@ -132,6 +132,23 @@ Then the same as release: merge commit into `main` -> automatic release `v1.1.1`
 
 Tags are immutable - an image with a given tag never changes.
 
+## Tests
+
+| Level | Where | What | Runs |
+| --- | --- | --- | --- |
+| Unit | `apps/*/tests/unit/` | Routes with mocked dependencies (database, API) | every CI run, `npm test` |
+| Integration | `apps/api/tests/integration/` | API with a real PostgreSQL | CI (service container), `make app-test-integration` |
+| End-to-end | `docker-compose.yaml` | Real images: web -> api -> PostgreSQL | CI job **E2E**, `make e2e` |
+| Smoke | `.github/workflows/_app.yaml` | Built image starts, answers, stops on SIGTERM | CI |
+
+Known bugs are documented with `test.failing(...)` - see [ADR-0002](docs/adr/0002-applications-kept-as-delivered.md). Fixed a bug? Jest will say the "failing" test passes - change it to `test(...)`.
+
+Local environment: `make up` -> http://localhost:4000, `make down` to stop.
+
+## Security checks
+
+Every finding blocks CI. Fix it, or accept it with a reason in `.checkov.yaml`, `.trivyignore.yaml` or `.gitleaksignore` in your PR - see [ADR-0006](docs/adr/0006-security-scanning.md). Locally: `make security`.
+
 ## Local checks
 
 ```shell
@@ -139,4 +156,4 @@ make help        # all targets
 make check       # everything CI runs
 ```
 
-Required tools: Node.js 22, Terraform, TFLint, Helm, kubeconform, Docker.
+Required tools: Node.js 22, Docker (or Podman) with compose, Terraform, TFLint, Helm, kubeconform, gitleaks, Checkov, Trivy, make.
