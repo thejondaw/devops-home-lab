@@ -4,9 +4,6 @@ region = "us-east-2"
 # Set - Environment - Name
 environment = "prod"
 
-# Set - S3 Bucket - Terraform State (read outputs of other components)
-state_bucket = "devops-lab-tfstate-544910c4"
-
 # Set - Application behind ALB (web pods)
 target = {
   port              = 4000
