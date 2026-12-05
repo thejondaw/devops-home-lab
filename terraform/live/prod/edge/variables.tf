@@ -1,10 +1,8 @@
-# Variable - AWS Region
 variable "region" {
   description = "AWS Region"
   type        = string
 }
 
-# Variable - Environment
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -15,15 +13,11 @@ variable "environment" {
   }
 }
 
-# Variable - S3 Bucket - Terraform State
 variable "state_bucket" {
   description = "S3 bucket with terraform state of other components"
   type        = string
 }
 
-# ===================== TARGET ======================= #
-
-# Variable - Target Configuration
 variable "target" {
   description = "Application behind ALB: pod port & health check path"
   type = object({
@@ -32,9 +26,6 @@ variable "target" {
   })
 }
 
-# ==================== CLOUDFRONT ==================== #
-
-# Variable - CloudFront Configuration
 variable "cloudfront_configuration" {
   description = "CloudFront settings: price class & paths with static content (cached)"
   type = object({

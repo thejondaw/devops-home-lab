@@ -31,7 +31,6 @@ run "access" {
   }
 }
 
-# Test - Nodes are SPOT
 run "nodes" {
   command = plan
 
@@ -41,7 +40,6 @@ run "nodes" {
   }
 }
 
-# Test - Unsupported Kubernetes version is rejected
 run "bad_version" {
   command = plan
 

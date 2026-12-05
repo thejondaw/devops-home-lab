@@ -1,11 +1,10 @@
 locals {
-  # Subnets - Map "AZ => CIDR" per tier (stable keys for for_each)
+  # AZ => CIDR - stable for_each keys
   public_subnets   = zipmap(var.vpc_configuration.azs, var.vpc_configuration.subnets.public)
   app_subnets      = zipmap(var.vpc_configuration.azs, var.vpc_configuration.subnets.app)
   database_subnets = zipmap(var.vpc_configuration.azs, var.vpc_configuration.subnets.database)
 }
 
-# VPC (Virtual Private Cloud)
 resource "aws_vpc" "main" {
   cidr_block           = var.vpc_configuration.cidr
   enable_dns_support   = true
@@ -16,7 +15,7 @@ resource "aws_vpc" "main" {
   }
 }
 
-# Default Security Group - no rules: deny all (resources must use explicit security groups)
+# NO rules = deny all. Resources MUST use own security groups
 resource "aws_default_security_group" "default" {
   vpc_id = aws_vpc.main.id
 
@@ -27,7 +26,6 @@ resource "aws_default_security_group" "default" {
 
 # ===================== SUBNETS ====================== #
 
-# Public Subnets - ALB, NAT
 resource "aws_subnet" "public" {
   for_each = local.public_subnets
 
@@ -41,12 +39,10 @@ resource "aws_subnet" "public" {
     Type = "public"
     Tier = "public"
 
-    # Public LoadBalancers (AWS Load Balancer Controller)
     "kubernetes.io/role/elb" = "1"
   }
 }
 
-# Private Subnets - EKS nodes & pods
 resource "aws_subnet" "app" {
   for_each = local.app_subnets
 
@@ -59,12 +55,10 @@ resource "aws_subnet" "app" {
     Type = "private"
     Tier = "app"
 
-    # Internal LoadBalancers (AWS Load Balancer Controller)
     "kubernetes.io/role/internal-elb" = "1"
   }
 }
 
-# Private Subnets - Database
 resource "aws_subnet" "database" {
   for_each = local.database_subnets
 
@@ -81,7 +75,6 @@ resource "aws_subnet" "database" {
 
 # ========== INTERNET GATEWAY & ROUTE TABLE ========== #
 
-# IGW (Internet Gateway)
 resource "aws_internet_gateway" "main" {
   vpc_id = aws_vpc.main.id
 
@@ -90,7 +83,6 @@ resource "aws_internet_gateway" "main" {
   }
 }
 
-# Route Table - Public Subnets -> IGW
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.main.id
 
@@ -105,7 +97,6 @@ resource "aws_route_table" "public" {
   }
 }
 
-# Association - Public Subnets - Route Table
 resource "aws_route_table_association" "public" {
   for_each = aws_subnet.public
 
@@ -115,7 +106,7 @@ resource "aws_route_table_association" "public" {
 
 # ============ NAT INSTANCE & ROUTE TABLE ============ #
 
-# Elastic IP - NAT Instance (static egress IP)
+# Static egress IP
 resource "aws_eip" "nat" {
   domain = "vpc"
 
@@ -124,7 +115,7 @@ resource "aws_eip" "nat" {
   }
 }
 
-# Route Table - Private Subnets (route to NAT is added by fck-nat)
+# Route to NAT added by fck-nat
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
@@ -134,8 +125,7 @@ resource "aws_route_table" "private" {
   }
 }
 
-# NAT Instance - fck-nat (~$3/month instead of ~$33 for NAT Gateway)
-# One NAT for all AZs - cheaper, but egress depends on first AZ (cross-AZ traffic ~$0.01/GB)
+# fck-nat: ~$3/month vs ~$33 NAT Gateway. ONE for all AZs (cross-AZ ~$0.01/GB)
 module "fck_nat" {
   source  = "RaJiska/fck-nat/aws"
   version = "~> 1.6"
@@ -145,12 +135,11 @@ module "fck_nat" {
   subnet_id     = aws_subnet.public[var.vpc_configuration.azs[0]].id
   instance_type = var.nat_instance_type
 
-  # HA mode - AutoScaling Group recreates instance on failure
+  # ASG recreates failed instance
   ha_mode            = true
   eip_allocation_ids = [aws_eip.nat.id]
 
-  # Module's own security group (ingress from VPC, egress to internet) - NOT the VPC default SG, which denies all.
-  # Without it the instance can't reach EC2 API to attach its ENI -> private route is blackholed, nodes can't join EKS
+  # Own SG, NOT VPC default (deny all) - else NO EC2 API -> ENI not attached -> nodes can't join EKS
   use_default_security_group = true
 
   update_route_tables = true
@@ -159,7 +148,6 @@ module "fck_nat" {
   }
 }
 
-# Association - App Subnets - Route Table
 resource "aws_route_table_association" "app" {
   for_each = aws_subnet.app
 
@@ -167,7 +155,6 @@ resource "aws_route_table_association" "app" {
   route_table_id = aws_route_table.private.id
 }
 
-# Association - Database Subnets - Route Table
 resource "aws_route_table_association" "database" {
   for_each = aws_subnet.database
 

@@ -1,19 +1,18 @@
-# Replicas - 2+ for HA: SPOT node can be taken back by AWS at any time
+# 2+ - SPOT node can vanish any time
 replicaCount: 2
 
-# PodDisruptionBudget - keep at least 1 pod during node drain / upgrade
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
-# Spread pods across AZs & nodes ("ScheduleAnyway" - don't block scheduling if one AZ has no capacity)
+# ScheduleAnyway - full AZ does NOT block scheduling
 topologySpread:
   enabled: true
 
-# Image - repository (ghcr.io/<owner>/devops-lab/<app>) is set by ArgoCD root app from Terraform
+# Repository set by ArgoCD root app (Terraform)
 image:
   repository: devops-lab/web
-  tag: "1.1.0" # Release version - set by scripts/bump-version.sh on release branch
+  tag: "1.1.0" # Set by make bump
   pullPolicy: IfNotPresent
 
 service:
@@ -21,7 +20,6 @@ service:
   port: 80
   targetPort: 4000
 
-# API - Service "api" in the same namespace
 api:
   host: http://api
 
@@ -33,7 +31,7 @@ resources:
     cpu: 50m
     memory: 64Mi
 
-# Probes - TCP only ("/" calls API - API outage must not restart web pods)
+# TCP ONLY - "/" calls api, api outage must NOT restart web
 readinessProbe:
   initialDelaySeconds: 5
   periodSeconds: 10
@@ -42,10 +40,9 @@ livenessProbe:
   initialDelaySeconds: 15
   periodSeconds: 20
 
-# TargetGroupBinding - registers pod IPs in ALB target group (ALB & CloudFront are managed by Terraform)
+# Registers pod IPs in ALB target group (Terraform)
 targetGroupBinding:
-  targetGroupARN: "" # Set by ArgoCD root app from Terraform outputs
+  targetGroupARN: "" # Set by ArgoCD root app
 
-# Network Policy - web is reachable only on app port (from ALB)
 networkPolicy:
   enabled: true

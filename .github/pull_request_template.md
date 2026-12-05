@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] PR title follows [Conventional Commits](../CONTRIBUTING.md#commit-messages) (`feat: ...`, `fix: ...`)
+- [ ] PR title follows [Conventional Commits](../CONTRIBUTING.md#commits) (`feat: Add ...`)
 - [ ] `make check` passes locally
 - [ ] Documentation / ADR updated (if behavior or architecture changed)
 - [ ] No secrets, account IDs or personal data in code

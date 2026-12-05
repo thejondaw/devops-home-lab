@@ -1,9 +1,7 @@
 locals {
-  # Name prefix - All Resources
   name = "devops-lab-${var.environment}"
 }
 
-# Network - VPC, Subnets, IGW, NAT Instance
 module "network" {
   source = "../../../modules/network"
 

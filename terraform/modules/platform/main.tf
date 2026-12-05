@@ -1,14 +1,13 @@
 # ============== ArgoCD =============== #
 
-# Helm - ArgoCD (no public LoadBalancer - access via port-forward)
+# NO public LoadBalancer - port-forward ONLY
 resource "helm_release" "argocd" {
   name       = "argocd"
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argo-cd"
   version    = var.chart_versions.argocd
 
-  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
-  atomic           = true
+  atomic           = true # Failed install rolled back - apply can be re-run
   namespace        = "argocd"
   create_namespace = true
 
@@ -41,13 +40,12 @@ resource "helm_release" "argocd" {
   EOF
   ]
 
-  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  # LB controller webhook mutates EVERY Service - MUST be ready first
   depends_on = [helm_release.aws_lb_controller]
 }
 
 # ===== AWS Load Balancer Controller ===== #
 
-# IAM Role - AWS Load Balancer Controller (EKS Pod Identity)
 module "aws_lb_controller_pod_identity" {
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "~> 2.11"
@@ -65,15 +63,13 @@ module "aws_lb_controller_pod_identity" {
   }
 }
 
-# Helm - AWS Load Balancer Controller (ALB for Ingress, NLB for Services)
 resource "helm_release" "aws_lb_controller" {
   name       = "aws-load-balancer-controller"
   repository = "https://aws.github.io/eks-charts"
   chart      = "aws-load-balancer-controller"
   version    = var.chart_versions.aws_load_balancer_controller
 
-  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
-  atomic    = true
+  atomic    = true # Failed install rolled back - apply can be re-run
   namespace = "kube-system"
 
   values = [<<-EOF
@@ -91,7 +87,6 @@ resource "helm_release" "aws_lb_controller" {
 
 # ========= External Secrets ========== #
 
-# IAM Role - External Secrets Operator (EKS Pod Identity)
 module "external_secrets_pod_identity" {
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "~> 2.11"
@@ -110,15 +105,14 @@ module "external_secrets_pod_identity" {
   }
 }
 
-# Helm - External Secrets Operator (Secrets Manager -> Kubernetes Secrets)
+# Secrets Manager -> Kubernetes Secrets
 resource "helm_release" "external_secrets" {
   name       = "external-secrets"
   repository = "https://charts.external-secrets.io"
   chart      = "external-secrets"
   version    = var.chart_versions.external_secrets
 
-  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
-  atomic           = true
+  atomic           = true # Failed install rolled back - apply can be re-run
   namespace        = "external-secrets"
   create_namespace = true
 
@@ -130,11 +124,10 @@ resource "helm_release" "external_secrets" {
   EOF
   ]
 
-  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  # LB controller webhook mutates EVERY Service - MUST be ready first
   depends_on = [module.external_secrets_pod_identity, helm_release.aws_lb_controller]
 }
 
-# ClusterSecretStore - AWS Secrets Manager (used by ExternalSecret in any namespace)
 resource "kubectl_manifest" "cluster_secret_store" {
   yaml_body = <<-EOF
     apiVersion: external-secrets.io/v1
@@ -153,15 +146,14 @@ resource "kubectl_manifest" "cluster_secret_store" {
 
 # ============== Reloader ============== #
 
-# Helm - Reloader (restarts pods when Secret/ConfigMap changes, e.g. RDS password rotation)
+# Restarts pods on Secret change (RDS password rotation)
 resource "helm_release" "reloader" {
   name       = "reloader"
   repository = "https://stakater.github.io/stakater-charts"
   chart      = "reloader"
   version    = var.chart_versions.reloader
 
-  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
-  atomic    = true
+  atomic    = true # Failed install rolled back - apply can be re-run
   namespace = "kube-system"
 
   values = [<<-EOF
@@ -177,14 +169,13 @@ resource "helm_release" "reloader" {
   EOF
   ]
 
-  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  # LB controller webhook mutates EVERY Service - MUST be ready first
   depends_on = [helm_release.aws_lb_controller]
 }
 
 # ========== ArgoCD - App of Apps ========== #
 
-# Application - Root (creates all environment Applications from git)
-# Created last & deleted first: finalizer removes apps -> TargetGroupBinding while controllers are still running
+# Root app - LAST created, FIRST deleted: finalizer removes apps while controllers still run
 resource "kubectl_manifest" "argocd_root_app" {
   yaml_body = yamlencode({
     apiVersion = "argoproj.io/v1alpha1"
@@ -220,7 +211,7 @@ resource "kubectl_manifest" "argocd_root_app" {
     }
   })
 
-  # Destroy - wait until finalizer deletes all applications & their resources
+  # Destroy waits for finalizer
   wait = true
 
   depends_on = [

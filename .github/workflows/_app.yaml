@@ -1,13 +1,5 @@
-# Reusable - Application pipeline: lint -> test -> build -> scan -> SBOM -> smoke test -> publish -> attest
-#
-# Registry: GitHub Container Registry ghcr.io/<owner>/devops-lab/<app> - public & free, EKS pulls without credentials
-#
-# Image tags (every tag contains commit sha or version - a published tag is never rebuilt):
-#   develop           -> dev-<sha>              (latest integrated code)
-#   release/*, hotfix/* -> <version>-rc.<sha>   (release candidate)
-#   main (release)    -> <version>              (promoted from release candidate by release.yaml, not rebuilt)
-#   Every published image has signed build provenance & SBOM attestations (Sigstore)
-#   pull requests     -> not published
+# App pipeline: lint -> test -> build -> scan -> SBOM -> smoke -> publish -> attest
+# Tags: develop dev-<sha>, release/hotfix <version>-rc.<sha>, main <version> (promoted, NOT rebuilt). PRs NOT published
 name: App
 
 on:
@@ -36,7 +28,7 @@ jobs:
     defaults:
       run:
         working-directory: apps/${{ inputs.app }}
-    # PostgreSQL for integration tests - empty image = service is not started (only API talks to database)
+    # Empty image = NOT started (ONLY api needs database)
     services:
       postgres:
         image: ${{ inputs.app == 'api' && 'postgres:17-alpine' || '' }}
@@ -77,7 +69,6 @@ jobs:
         continue-on-error: ${{ !inputs.strict }}
         run: npm run format:check
 
-      # SCA - known vulnerabilities in dependencies (report only - applications are kept as delivered)
       - name: npm audit
         id: audit
         continue-on-error: ${{ !inputs.strict }}
@@ -87,7 +78,7 @@ jobs:
           jq -r '.metadata.vulnerabilities | "**npm audit** (production dependencies): critical \(.critical) · high \(.high) · moderate \(.moderate) · low \(.low)"' npm-audit.json >> "$GITHUB_STEP_SUMMARY"
           exit "${status:-0}"
 
-      # Unit tests always block: they document known bugs with test.failing, so a red test is a NEW problem
+      # ALWAYS blocks: known bugs are test.failing, red = NEW problem
       - name: Unit tests
         id: unit
         run: npm run test:coverage -- --ci
@@ -128,7 +119,6 @@ jobs:
           INTEGRATION: ${{ steps.integration.outcome }}
         run: |
           icon() { case "$1" in success) echo "✅" ;; skipped|"") echo "➖" ;; *) echo "❌" ;; esac; }
-          # Tests count from JUnit reports: "<testsuites name=.. tests="9" failures="0" ..."
           count() { [ -f "reports/$1" ] && sed -nE '0,/<testsuites/s/.*<testsuites[^>]* tests="([0-9]+)".*/\1 tests/p' "reports/$1"; }
           {
             echo "### \`$APP\` - lint & test"
@@ -185,8 +175,6 @@ jobs:
           cache-from: type=gha,scope=${{ inputs.app }}
           cache-to: type=gha,mode=max,scope=${{ inputs.app }}
 
-      # ============== Scan: report everything, block only in strict mode ============== #
-
       - name: Trivy - vulnerability report
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -230,7 +218,6 @@ jobs:
           sarif_file: trivy-image.sarif
           category: trivy-image-${{ inputs.app }}
 
-      # Gate - CRITICAL with available fix (strict mode only)
       - name: Trivy - gate
         if: inputs.strict
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -241,7 +228,7 @@ jobs:
           exit-code: "1"
           skip-setup-trivy: true
 
-      # SBOM - list of every package in the image (CycloneDX): answers "are we affected by CVE-X?" without rescanning
+      # Answers "are we affected by CVE-X?" without rescan
       - name: SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -251,7 +238,7 @@ jobs:
           artifact-name: sbom-${{ inputs.app }}.cdx.json
           upload-release-assets: false
 
-      # Container starts, answers on its port (any HTTP code - no database in CI) & stops on SIGTERM
+      # Any HTTP code is OK - NO database here. MUST stop on SIGTERM
       - name: Smoke test
         continue-on-error: ${{ !inputs.strict }}
         run: |
@@ -272,8 +259,6 @@ jobs:
           [ "$took" -lt 10 ] || { echo "::error title=$APP::Container ignores SIGTERM (killed after ${took}s)"; exit 1; }
           echo "Stopped gracefully in ${took}s"
 
-      # ===================== Publish: develop, release/*, hotfix/* ===================== #
-
       - name: Image tag
         id: tag
         if: github.event_name == 'push'
@@ -286,7 +271,6 @@ jobs:
           esac
           echo "tag=$tag" | tee -a "$GITHUB_OUTPUT"
 
-      # GitHub Container Registry - always available, no credentials (GITHUB_TOKEN)
       - name: Login to GHCR
         if: steps.tag.outputs.tag != ''
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -309,8 +293,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "### \`$APP\` - published \`$repo:$TAG\` (\`$digest\`)" >> "$GITHUB_STEP_SUMMARY"
 
-      # Supply chain (SLSA): signed statement "this image was built from this commit by this workflow"
-      # Verify: gh attestation verify oci://ghcr.io/<owner>/devops-lab/<app>:<tag> --repo <owner>/devops-lab
+      # Verify: gh attestation verify oci://<image> --repo <owner>/devops-lab
       - name: Attest build provenance
         if: steps.tag.outputs.tag != ''
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

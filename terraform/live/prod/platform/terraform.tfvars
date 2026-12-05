@@ -1,13 +1,10 @@
-# Set - AWS Region
 region = "us-east-2"
 
-# Set - Environment - Name
 environment = "prod"
 
-# Set - Image Registry - GitHub Container Registry (public, free) - CI publishes images here
+# Public & free - NO pull secret
 image_registry = "ghcr.io/thejondaw/devops-lab"
 
-# Set - GitOps - ArgoCD App of Apps source
 gitops = {
   repo_url        = "https://github.com/thejondaw/devops-lab.git"
   target_revision = "main"

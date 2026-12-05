@@ -49,7 +49,6 @@ variables {
   }
 }
 
-# Test - Root ArgoCD Application gets Terraform values & defaults
 run "argocd_root_app" {
   command = plan
 

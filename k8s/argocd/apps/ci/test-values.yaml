@@ -1,4 +1,4 @@
-# CI - Test values (as passed by Terraform)
+# CI ONLY - as passed by Terraform
 images:
   api: ghcr.io/example/devops-lab/api
   web: ghcr.io/example/devops-lab/web

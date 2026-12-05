@@ -1,4 +1,4 @@
-# Area labels by changed paths (actions/labeler, .github/workflows/pr.yaml)
+# Area labels by changed paths
 api:
   - changed-files:
       - any-glob-to-any-file: apps/api/**

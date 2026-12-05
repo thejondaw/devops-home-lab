@@ -32,7 +32,7 @@ spec:
       {{- end }}
       securityContext:
         runAsNonRoot: true
-        runAsUser: 10001 # High UID - no overlap with host users (image: USER 10001)
+        runAsUser: 10001 # High UID - NO overlap with host users
         runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault

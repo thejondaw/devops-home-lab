@@ -1,5 +1,4 @@
-# CodeQL - GitHub semantic code analysis (SAST): data flow from user input to dangerous sinks
-# Results: Security -> Code scanning. Report only - findings in application code don't block (ADR-0002)
+# CodeQL SAST. Report ONLY (ADR-0002)
 name: CodeQL
 
 on:

@@ -10,7 +10,7 @@ junit.xml
 .env.*
 *.pem
 
-# Terraform - lock files are committed only for root modules (terraform/live/**)
+# Terraform - lock files ONLY for root modules (terraform/live)
 .terraform/
 *.tfstate
 *.tfstate.*

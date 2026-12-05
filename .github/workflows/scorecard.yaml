@@ -1,6 +1,4 @@
-# OpenSSF Scorecard - security posture of the repository itself:
-# branch protection, pinned dependencies, token permissions, dangerous workflows, signed releases...
-# Results: Security -> Code scanning & public score (badge in README)
+# OpenSSF Scorecard - repo security posture (badge in README)
 name: Scorecard
 
 on:

@@ -1,7 +1,6 @@
 locals {
   t = var.thresholds
 
-  # Dimensions - Metrics sources
   alb_dimensions = {
     LoadBalancer = var.alb.arn_suffix
     TargetGroup  = var.alb.target_group_arn_suffix
@@ -13,9 +12,7 @@ locals {
     DBInstanceIdentifier = var.db_identifier
   }
 
-  # Alarms - One entry = one CloudWatch alarm
-  #   missing = "breaching"    - no data means problem (e.g. no running pods)
-  #   missing = "notBreaching" - no data means no traffic (e.g. no errors)
+  # One entry = one alarm. missing: "breaching" = no data is problem, "notBreaching" = no traffic
   alarms = {
 
     # ================== APPLICATION ================== #
@@ -175,7 +172,7 @@ locals {
 
 # ================ CLOUDWATCH ALARMS ================= #
 
-# Alarms - Notify on problem & on recovery
+# Notify on problem & recovery
 resource "aws_cloudwatch_metric_alarm" "this" {
   for_each = local.alarms
 

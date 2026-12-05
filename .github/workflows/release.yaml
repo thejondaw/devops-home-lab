@@ -1,10 +1,5 @@
-# Release - runs when release/* or hotfix/* is merged into main
-#
-# 1. Promote release candidate images: <version>-rc.<sha> -> <version> (same image, not rebuilt) in GHCR
-# 2. Create tag v<version> & GitHub Release with generated notes
-# 3. Open back-merge PR main -> develop (hotfix & release fixes must reach develop)
-#
-# Production deploy is GitOps: ArgoCD tracks main, helm/charts/*/values.yaml already point to <version>
+# Release: release/hotfix merged into main -> promote rc images, tag, GitHub Release, back-merge PR
+# Deploy is GitOps - ArgoCD tracks main
 name: Release
 
 on:
@@ -48,7 +43,7 @@ jobs:
             echo "::notice::Release v$version already exists"
             echo "exists=true" >> "$GITHUB_OUTPUT"
           fi
-          # Merge commit of release PR: 2nd parent = last commit of release branch (release candidate)
+          # 2nd parent of merge commit = release candidate
           echo "rc_sha=$(git rev-parse --short=7 HEAD^2 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
 
       - name: Login to GHCR
@@ -59,7 +54,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Same manifest gets one more tag - digest, provenance & SBOM attestations stay valid
+      # Extra tag on SAME manifest - digest & attestations stay valid
       - name: Promote images (GHCR)
         if: steps.version.outputs.exists != 'true'
         env:
@@ -102,5 +97,5 @@ jobs:
             --body "Brings release \`v$VERSION\` (version bump, release & hotfix fixes) back into \`develop\`.
 
           ⚠️ Merge with **Create a merge commit** (not squash) - otherwise next release PR will conflict."
-          # PRs created by GITHUB_TOKEN don't trigger workflows - start CI for the PR head commit explicitly
+          # PRs by GITHUB_TOKEN trigger NO workflows - start CI manually
           gh workflow run ci.yaml --ref main

@@ -11,4 +11,4 @@ Short documents that capture an important decision: context, the decision itself
 | [0005](0005-cost-optimized-single-environment.md) | Cost-optimized single environment | Accepted |
 | [0006](0006-security-scanning.md) | Security scanning & accepted risks | Accepted |
 
-New ADR: copy [template.md](template.md), next number, open PR with `docs(adr): ...` title.
+New ADR: copy [template.md](template.md), next number, PR title `docs(adr): ...`.

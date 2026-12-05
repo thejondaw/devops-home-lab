@@ -1,7 +1,4 @@
-# Trivy - accepted misconfigurations (CI: .github/workflows/_security.yaml, local: make security)
-#
-# Every entry is a conscious decision with a reason. See docs/adr/0005-cost-optimized-single-environment.md
-# and docs/adr/0006-security-scanning.md. Same decisions as in .checkov.yaml.
+# Trivy accepted findings - same decisions as .checkov.yaml (ADR-0005, ADR-0006)
 
 misconfigurations:
   - id: AWS-0040

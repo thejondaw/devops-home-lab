@@ -13,7 +13,6 @@ variables {
   }
 }
 
-# Test - All alarms with default thresholds
 run "defaults" {
   command = plan
 
@@ -38,7 +37,6 @@ run "defaults" {
   }
 }
 
-# Test - Override one threshold, others keep defaults
 run "override" {
   command = plan
 

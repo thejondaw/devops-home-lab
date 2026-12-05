@@ -1,4 +1,4 @@
-# TFLint - Terraform linter (CI: .github/workflows/_terraform.yaml, local: make tf-lint)
+# TFLint - Terraform linter
 
 config {
   call_module_type = "local"

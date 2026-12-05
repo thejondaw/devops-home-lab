@@ -1,40 +1,28 @@
-# Variable - Name Prefix
 variable "name" {
   description = "Name prefix for IAM roles (e.g. devops-lab-prod)"
   type        = string
 }
 
-# Variable - AWS Region
 variable "region" {
   description = "AWS Region"
   type        = string
 }
 
-# ===================== CLUSTER ====================== #
-
-# Variable - Cluster Name
 variable "cluster_name" {
   description = "EKS cluster name"
   type        = string
 }
 
-# Variable - VPC ID
 variable "vpc_id" {
   description = "VPC ID of the cluster (AWS Load Balancer Controller)"
   type        = string
 }
 
-# ===================== SECRETS ====================== #
-
-# Variable - Secrets - Allowed ARNs
 variable "secrets_manager_arns" {
   description = "Secrets Manager ARNs that External Secrets Operator can read"
   type        = list(string)
 }
 
-# ================== CHART VERSIONS ================== #
-
-# Variable - Helm Chart Versions
 variable "chart_versions" {
   description = "Versions of Helm charts (updated by Renovate - see \"# renovate:\" comments)"
   type = object({
@@ -50,9 +38,6 @@ variable "chart_versions" {
   default = {}
 }
 
-# ===================== GITOPS ======================= #
-
-# Variable - GitOps Source
 variable "gitops" {
   description = "Git repository with ArgoCD App of Apps chart"
   type = object({
@@ -62,7 +47,6 @@ variable "gitops" {
   })
 }
 
-# Variable - App of Apps Values
 variable "apps_values" {
   description = "Values for App of Apps chart - infrastructure data for applications (DB host, secret ARN, etc.)"
   type        = any

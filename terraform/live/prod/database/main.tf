@@ -1,15 +1,10 @@
 locals {
-  # Name prefix - All Resources
   name = "devops-lab-${var.environment}"
 
-  # Outputs - Network & EKS components
   network = data.terraform_remote_state.network.outputs
   eks     = data.terraform_remote_state.eks.outputs
 }
 
-# =================== REMOTE STATE =================== #
-
-# Fetch - Network outputs
 data "terraform_remote_state" "network" {
   backend = "s3"
 
@@ -20,7 +15,6 @@ data "terraform_remote_state" "network" {
   }
 }
 
-# Fetch - EKS outputs
 data "terraform_remote_state" "eks" {
   backend = "s3"
 
@@ -31,9 +25,6 @@ data "terraform_remote_state" "eks" {
   }
 }
 
-# ==================== DATABASE ====================== #
-
-# Database - RDS PostgreSQL (access from EKS only)
 module "database" {
   source = "../../../modules/database"
 

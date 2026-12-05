@@ -1,24 +1,20 @@
-# Git - Source of Applications
 repoURL: https://github.com/thejondaw/devops-lab.git
 targetRevision: main
 
-# ArgoCD Project - restricts repo, namespace & resource kinds of Applications
 project: devops-lab
 
-# Environment - set by Terraform (live/<env>/platform)
+# Set by Terraform (live/<env>/platform)
 environment: prod
 namespace: app
 
-# Images - GHCR repositories, set by Terraform (tags are set by CI in chart values)
+# Repositories from Terraform, tags in chart values
 images:
   api: ""
   web: ""
 
-# Web - ALB target group, set by Terraform (edge layer)
 web:
   targetGroupArn: ""
 
-# Database - set by Terraform from RDS outputs
 database:
   host: ""
   port: 5432

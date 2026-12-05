@@ -1,6 +1,5 @@
 # ================== IAM RESOURCES ================== #
 
-# IAM Role - EKS Cluster
 resource "aws_iam_role" "cluster" {
   name = "${var.cluster_name}-cluster-role"
 
@@ -18,13 +17,11 @@ resource "aws_iam_role" "cluster" {
   })
 }
 
-# Attach - Required Policy - Cluster
 resource "aws_iam_role_policy_attachment" "cluster" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"
   role       = aws_iam_role.cluster.name
 }
 
-# IAM Role - Node Group
 resource "aws_iam_role" "node_group" {
   name = "${var.cluster_name}-node-group-role"
 
@@ -42,7 +39,6 @@ resource "aws_iam_role" "node_group" {
   })
 }
 
-# Attach - Required Policies - Node Group
 resource "aws_iam_role_policy_attachment" "node_group" {
   for_each = toset([
     "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",
@@ -57,13 +53,12 @@ resource "aws_iam_role_policy_attachment" "node_group" {
 
 # ================ CLOUDWATCH LOGS ================== #
 
-# CloudWatch - Log Group - Control Plane
 resource "aws_cloudwatch_log_group" "cluster" {
   name              = "/aws/eks/${var.cluster_name}/cluster"
   retention_in_days = var.log_retention_days
 }
 
-# CloudWatch - Log Groups - Container Insights (created by Terraform to set retention, default is "never expire")
+# Created here to set retention - default "never expire"
 resource "aws_cloudwatch_log_group" "container_insights" {
   for_each = toset(["application", "dataplane", "host", "performance"])
 
@@ -73,7 +68,6 @@ resource "aws_cloudwatch_log_group" "container_insights" {
 
 # ================== EKS CLUSTER =================== #
 
-# EKS Cluster
 resource "aws_eks_cluster" "this" {
   name     = var.cluster_name
   role_arn = aws_iam_role.cluster.arn
@@ -85,13 +79,13 @@ resource "aws_eks_cluster" "this" {
     endpoint_public_access  = true
   }
 
-  # Access - Only explicit admins (access entries below), creator gets no hidden access
+  # ONLY explicit admins - creator gets NO hidden access
   access_config {
     authentication_mode                         = "API"
     bootstrap_cluster_creator_admin_permissions = false
   }
 
-  # Control Plane Logs - Audit & Auth only ("api", "controllerManager", "scheduler" - noisy & costly)
+  # Audit & auth ONLY - others noisy & costly
   enabled_cluster_log_types = ["audit", "authenticator"]
 
   depends_on = [
@@ -102,7 +96,6 @@ resource "aws_eks_cluster" "this" {
 
 # ================== ACCESS ENTRIES ================= #
 
-# Access Entry - Cluster Admins
 resource "aws_eks_access_entry" "admins" {
   for_each = toset(var.admin_principal_arns)
 
@@ -110,7 +103,6 @@ resource "aws_eks_access_entry" "admins" {
   principal_arn = each.value
 }
 
-# Access Policy - Cluster Admin
 resource "aws_eks_access_policy_association" "admins" {
   for_each = toset(var.admin_principal_arns)
 
@@ -125,7 +117,6 @@ resource "aws_eks_access_policy_association" "admins" {
 
 # =================== NODE GROUP =================== #
 
-# EKS - Node Group
 resource "aws_eks_node_group" "this" {
   cluster_name    = aws_eks_cluster.this.name
   node_group_name = "${var.cluster_name}-nodes"
@@ -147,13 +138,13 @@ resource "aws_eks_node_group" "this" {
     max_unavailable = 1
   }
 
-  # Networking add-ons first - node group reads max pods from VPC CNI (prefix delegation)
+  # Networking add-ons FIRST - max pods comes from VPC CNI
   depends_on = [
     aws_iam_role_policy_attachment.node_group,
     aws_eks_addon.networking
   ]
 
-  # Desired size can be changed manually (scale to 0 when not used)
+  # Desired size changed manually (0 when idle)
   lifecycle {
     ignore_changes = [scaling_config[0].desired_size]
   }
@@ -161,7 +152,6 @@ resource "aws_eks_node_group" "this" {
 
 # ================== POD IDENTITY =================== #
 
-# IAM Role - EBS CSI Driver (EKS Pod Identity)
 resource "aws_iam_role" "ebs_csi" {
   name = "${var.cluster_name}-ebs-csi-role"
 
@@ -179,7 +169,6 @@ resource "aws_iam_role" "ebs_csi" {
   })
 }
 
-# Attach - AWS Managed Policy - EBS CSI Driver
 resource "aws_iam_role_policy_attachment" "ebs_csi" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
   role       = aws_iam_role.ebs_csi.name
@@ -187,11 +176,10 @@ resource "aws_iam_role_policy_attachment" "ebs_csi" {
 
 # ================== EKS ADD-ONS ==================== #
 
-# Add-ons - Networking (before nodes, latest version for cluster is picked by AWS)
+# BEFORE nodes. Version picked by AWS
 resource "aws_eks_addon" "networking" {
   for_each = {
-    # VPC CNI - Prefix delegation: ~110 pods per node instead of 17 on t3.medium
-    #         - Network Policy: enforce Kubernetes NetworkPolicy resources
+    # Prefix delegation: ~110 pods per t3.medium instead of 17. Enforce NetworkPolicy
     "vpc-cni" = jsonencode({
       enableNetworkPolicy = "true"
       env = {
@@ -210,7 +198,7 @@ resource "aws_eks_addon" "networking" {
   resolve_conflicts_on_update = "OVERWRITE"
 }
 
-# Add-ons - Core (after nodes - need running pods)
+# AFTER nodes - need running pods
 resource "aws_eks_addon" "core" {
   for_each = toset([
     "coredns",
@@ -225,7 +213,6 @@ resource "aws_eks_addon" "core" {
   depends_on = [aws_eks_node_group.this]
 }
 
-# Add-on - EBS CSI Driver
 resource "aws_eks_addon" "ebs_csi" {
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "aws-ebs-csi-driver"
@@ -240,8 +227,8 @@ resource "aws_eks_addon" "ebs_csi" {
   depends_on = [aws_eks_addon.core]
 }
 
-# Add-on - CloudWatch Observability (Container Insights + Fluent Bit -> CloudWatch Logs)
-# Basic metrics only - "enhanced" Container Insights & Application Signals are billed per metric
+# Container Insights + Fluent Bit -> CloudWatch
+# Basic ONLY - "enhanced" billed per metric
 resource "aws_eks_addon" "cloudwatch" {
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "amazon-cloudwatch-observability"

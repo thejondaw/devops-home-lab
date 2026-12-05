@@ -1,10 +1,8 @@
-# Variable - AWS Region
 variable "region" {
   description = "AWS Region"
   type        = string
 }
 
-# Variable - Environment
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -15,15 +13,11 @@ variable "environment" {
   }
 }
 
-# Variable - S3 Bucket - Terraform State
 variable "state_bucket" {
   description = "S3 bucket with terraform state of other components"
   type        = string
 }
 
-# ============== DATABASE CONFIGURATION ============== #
-
-# Variable - Database Configuration
 variable "db_configuration" {
   description = "Database configuration settings (see modules/database for all options)"
   type = object({

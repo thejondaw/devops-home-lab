@@ -1,26 +1,23 @@
 locals {
-  # Header - Secret value sent by CloudFront, required by ALB (blocks direct access to ALB)
+  # Secret header CloudFront -> ALB - blocks direct access to ALB
   origin_header = "X-Origin-Verify"
 }
 
 # =================== DATA SOURCES =================== #
 
-# Prefix List - CloudFront origin-facing IPs (managed by AWS)
 data "aws_ec2_managed_prefix_list" "cloudfront" {
   name = "com.amazonaws.global.cloudfront.origin-facing"
 }
 
-# Cache Policy - No caching (dynamic pages)
 data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
 
-# Cache Policy - Static content
 data "aws_cloudfront_cache_policy" "optimized" {
   name = "Managed-CachingOptimized"
 }
 
-# Origin Request Policy - Forward headers, cookies & query (except Host - ALB has its own DNS name)
+# ALL except Host - ALB has own DNS name
 data "aws_cloudfront_response_headers_policy" "security_headers" {
   name = "Managed-SecurityHeadersPolicy"
 }
@@ -31,7 +28,6 @@ data "aws_cloudfront_origin_request_policy" "all_viewer" {
 
 # ================= ORIGIN SECRET ==================== #
 
-# Secret - Header value CloudFront -> ALB
 resource "random_password" "origin_header" {
   length  = 32
   special = false
@@ -39,7 +35,6 @@ resource "random_password" "origin_header" {
 
 # ================= SECURITY GROUPS ================== #
 
-# Security Group - ALB
 resource "aws_security_group" "alb" {
   name        = "${var.name}-alb-sg"
   description = "ALB - HTTP from CloudFront only"
@@ -50,7 +45,7 @@ resource "aws_security_group" "alb" {
   }
 }
 
-# Ingress - HTTP from CloudFront only
+# ONLY CloudFront IPs
 resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
   security_group_id = aws_security_group.alb.id
   description       = "HTTP from CloudFront origin-facing servers"
@@ -60,7 +55,6 @@ resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
   ip_protocol       = "tcp"
 }
 
-# Egress - ALB to application pods
 resource "aws_vpc_security_group_egress_rule" "alb_to_pods" {
   security_group_id            = aws_security_group.alb.id
   description                  = "To application pods"
@@ -70,7 +64,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_pods" {
   ip_protocol                  = "tcp"
 }
 
-# Ingress - Pods from ALB (rule in EKS cluster security group)
+# Rule in EKS cluster security group
 resource "aws_vpc_security_group_ingress_rule" "pods_from_alb" {
   security_group_id            = var.backend_security_group_id
   description                  = "From ${var.name} ALB"
@@ -82,7 +76,7 @@ resource "aws_vpc_security_group_ingress_rule" "pods_from_alb" {
 
 # ======================= ALB ======================== #
 
-# ALB - Public (reachable only from CloudFront)
+# Public, but reachable ONLY from CloudFront
 resource "aws_lb" "main" {
   name               = "${var.name}-alb"
   load_balancer_type = "application"
@@ -97,7 +91,7 @@ resource "aws_lb" "main" {
   }
 }
 
-# Target Group - Pods IPs (registered by TargetGroupBinding in Kubernetes)
+# Pod IPs - registered by TargetGroupBinding
 resource "aws_lb_target_group" "app" {
   name        = "${var.name}-tg"
   vpc_id      = var.vpc_id
@@ -105,7 +99,7 @@ resource "aws_lb_target_group" "app" {
   protocol    = "HTTP"
   port        = var.target.port
 
-  # Faster pod rollouts - default is 300s
+  # Faster rollouts - default 300s
   deregistration_delay = 30
 
   health_check {
@@ -121,7 +115,7 @@ resource "aws_lb_target_group" "app" {
   }
 }
 
-# Listener - HTTP (TLS terminates on CloudFront), deny by default
+# HTTP - TLS ends on CloudFront. Deny by default
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.main.arn
   port              = 80
@@ -138,7 +132,7 @@ resource "aws_lb_listener" "http" {
   }
 }
 
-# Listener Rule - Forward only requests with CloudFront secret header
+# ONLY requests with secret header
 resource "aws_lb_listener_rule" "from_cloudfront" {
   listener_arn = aws_lb_listener.http.arn
   priority     = 1
@@ -158,7 +152,7 @@ resource "aws_lb_listener_rule" "from_cloudfront" {
 
 # ==================== CLOUDFRONT ==================== #
 
-# CloudFront - HTTPS with default *.cloudfront.net certificate (no own domain needed)
+# Default *.cloudfront.net certificate - NO domain needed
 resource "aws_cloudfront_distribution" "main" {
   enabled         = true
   comment         = "${var.name} - HTTPS entrypoint"
@@ -183,7 +177,7 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
-  # Default - Dynamic pages, no cache
+  # Dynamic pages - NO cache
   default_cache_behavior {
     target_origin_id           = "alb"
     viewer_protocol_policy     = "redirect-to-https"
@@ -195,7 +189,6 @@ resource "aws_cloudfront_distribution" "main" {
     response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
   }
 
-  # Static content - Cached on CloudFront edge
   dynamic "ordered_cache_behavior" {
     for_each = var.cloudfront_configuration.static_paths
 

@@ -60,7 +60,6 @@ run "cloudfront_only" {
   }
 }
 
-# Test - HTTPS & caching
 run "cloudfront" {
   command = plan
 

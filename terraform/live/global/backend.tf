@@ -1,6 +1,5 @@
-# S3 Bucket - Backend
 terraform {
-  # bucket - not in Git: terraform init -backend-config="bucket=<name>" (make bootstrap / TF_STATE_BUCKET variable)
+  # Bucket NOT in Git - init -backend-config (make bootstrap)
   backend "s3" {
     key          = "global/terraform.tfstate"
     region       = "us-east-2"
