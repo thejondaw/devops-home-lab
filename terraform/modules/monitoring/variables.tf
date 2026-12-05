@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Name prefix for alarms (e.g. devops-lab-prod)"
+  description = "Name prefix for alarms (e.g. devops-home-lab-prod)"
   type        = string
 }
 

@@ -1,6 +1,6 @@
 # Local stack web -> api -> PostgreSQL, same as Kubernetes. Also CI E2E
 # Usage: make up | e2e | down
-name: devops-lab
+name: devops-home-lab
 
 services:
   postgres:

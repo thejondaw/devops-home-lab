@@ -1,9 +1,9 @@
 # CI ONLY - as passed by Terraform
 images:
-  api: ghcr.io/example/devops-lab/api
-  web: ghcr.io/example/devops-lab/web
+  api: ghcr.io/example/devops-home-lab/api
+  web: ghcr.io/example/devops-home-lab/web
 web:
-  targetGroupArn: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/devops-lab-prod-tg/0123456789abcdef
+  targetGroupArn: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/devops-home-lab-prod-tg/0123456789abcdef
 database:
   host: db.example.com
   name: devopsdb

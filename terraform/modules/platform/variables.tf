@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Name prefix for IAM roles (e.g. devops-lab-prod)"
+  description = "Name prefix for IAM roles (e.g. devops-home-lab-prod)"
   type        = string
 }
 

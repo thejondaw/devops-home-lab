@@ -50,8 +50,8 @@ e2e: up ## End-to-end check: web -> api -> PostgreSQL
 	curl -sS --fail http://localhost:4000/ | grep -oE "Welcome, it's [^<]+"
 
 .PHONY: app-build
-app-build: ## Build Docker images (devops-lab/<app>:local)
-	@for app in $(APPS); do docker build -t devops-lab/$$app:local apps/$$app; done
+app-build: ## Build Docker images (devops-home-lab/<app>:local)
+	@for app in $(APPS); do docker build -t devops-home-lab/$$app:local apps/$$app; done
 
 # Terraform
 

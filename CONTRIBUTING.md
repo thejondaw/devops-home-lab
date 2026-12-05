@@ -92,10 +92,10 @@ Then same as release.
 | `release/*`, `hotfix/*` | `<version>-rc.<sha>` | Yes |
 | `main` | `<version>` | Promoted from rc |
 
-`ghcr.io/thejondaw/devops-lab/<app>` - public, published tag NEVER rebuilt. Verify:
+`ghcr.io/thejondaw/devops-home-lab/<app>` - public, published tag NEVER rebuilt. Verify:
 
 ```shell
-gh attestation verify oci://ghcr.io/thejondaw/devops-lab/api:<tag> --repo thejondaw/devops-lab
+gh attestation verify oci://ghcr.io/thejondaw/devops-home-lab/api:<tag> --repo thejondaw/devops-home-lab
 ```
 
 ## Tests

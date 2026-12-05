@@ -3,7 +3,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project     = "devops-lab"
+      Project     = "devops-home-lab"
       Environment = var.environment
       Component   = "eks"
       ManagedBy   = "terraform"

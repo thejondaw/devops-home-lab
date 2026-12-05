@@ -30,13 +30,13 @@ mock_provider "helm" {}
 mock_provider "kubectl" {}
 
 variables {
-  name                 = "devops-lab-prod"
+  name                 = "devops-home-lab-prod"
   region               = "us-east-2"
-  cluster_name         = "devops-lab-prod"
+  cluster_name         = "devops-home-lab-prod"
   vpc_id               = "vpc-123"
   secrets_manager_arns = ["arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-1"]
   gitops = {
-    repo_url = "https://github.com/thejondaw/devops-lab.git"
+    repo_url = "https://github.com/thejondaw/devops-home-lab.git"
   }
   apps_values = {
     environment = "prod"

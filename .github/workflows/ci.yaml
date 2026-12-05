@@ -154,7 +154,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p zap && chmod 777 zap
-          docker run --rm --network devops-lab_default -v "$PWD/zap:/zap/wrk:rw" \
+          docker run --rm --network devops-home-lab_default -v "$PWD/zap:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
             zap-baseline.py -t http://web:4000 -r zap-report.html -J zap-report.json -I
           {

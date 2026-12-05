@@ -37,7 +37,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 # CI role - OIDC, NO static keys
 resource "aws_iam_role" "github_actions" {
-  name = "devops-lab-github-actions"
+  name = "devops-home-lab-github-actions"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -70,7 +70,7 @@ resource "aws_iam_role_policy_attachment" "github_actions_admin" {
 
 # Global - email subscription survives environment recreation
 resource "aws_sns_topic" "alerts" {
-  name = "devops-lab-alerts"
+  name = "devops-home-lab-alerts"
 }
 
 # AWS sends confirmation email ONCE
@@ -86,7 +86,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 resource "aws_budgets_budget" "monthly" {
   count = var.alert_email != "" ? 1 : 0
 
-  name         = "devops-lab-monthly"
+  name         = "devops-home-lab-monthly"
   budget_type  = "COST"
   limit_amount = var.budget_limit
   limit_unit   = "USD"

@@ -3,7 +3,7 @@
 mock_provider "aws" {}
 
 variables {
-  cluster_name         = "devops-lab-test"
+  cluster_name         = "devops-home-lab-test"
   cluster_subnet_ids   = ["subnet-1", "subnet-2"]
   node_subnet_ids      = ["subnet-1", "subnet-2"]
   admin_principal_arns = ["arn:aws:iam::123456789012:role/github-actions-role"]
