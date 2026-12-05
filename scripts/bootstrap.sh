@@ -21,7 +21,7 @@ caller=$(aws sts get-caller-identity --query Arn --output text)
 echo "$caller"
 
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
-bucket="devops-lab-tfstate-$account"
+bucket="devops-home-lab-tfstate-$account"
 
 step "Terraform state bucket: $bucket"
 if aws s3api head-bucket --bucket "$bucket" 2> /dev/null; then
@@ -45,7 +45,7 @@ echo "$oidc_prefix"
 # Re-run without ALERT_EMAIL keeps existing subscription
 if [[ -z "${ALERT_EMAIL:-}" ]]; then
   ALERT_EMAIL=$(aws sns list-subscriptions-by-topic --region "$REGION" \
-    --topic-arn "arn:aws:sns:$REGION:$account:devops-lab-alerts" \
+    --topic-arn "arn:aws:sns:$REGION:$account:devops-home-lab-alerts" \
     --query "Subscriptions[?Protocol=='email'].Endpoint | [0]" --output text 2> /dev/null || true)
   [[ "$ALERT_EMAIL" == "None" ]] && ALERT_EMAIL=""
 fi

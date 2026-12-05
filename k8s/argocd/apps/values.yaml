@@ -1,7 +1,7 @@
-repoURL: https://github.com/thejondaw/devops-lab.git
+repoURL: https://github.com/thejondaw/devops-home-lab.git
 targetRevision: main
 
-project: devops-lab
+project: devops-home-lab
 
 # Set by Terraform (live/<env>/platform)
 environment: prod

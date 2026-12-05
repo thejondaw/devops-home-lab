@@ -11,7 +11,7 @@ topologySpread:
 
 # Repository set by ArgoCD root app (Terraform)
 image:
-  repository: devops-lab/api
+  repository: devops-home-lab/api
   tag: "1.1.0" # Set by make bump
   pullPolicy: IfNotPresent
 

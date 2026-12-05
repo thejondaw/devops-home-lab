@@ -1,5 +1,5 @@
 locals {
-  name = "devops-lab-${var.environment}"
+  name = "devops-home-lab-${var.environment}"
 }
 
 module "network" {

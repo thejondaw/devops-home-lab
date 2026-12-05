@@ -115,7 +115,7 @@ jobs:
       - name: Check if environment is up
         id: check
         run: |
-          if aws ec2 describe-vpcs --filters "Name=tag:Project,Values=devops-lab" "Name=tag:Environment,Values=$ENVIRONMENT" \
+          if aws ec2 describe-vpcs --filters "Name=tag:Project,Values=devops-home-lab" "Name=tag:Environment,Values=$ENVIRONMENT" \
                --query 'length(Vpcs)' --output text | grep -qv '^0$'; then
             echo "up=true" >> "$GITHUB_OUTPUT"
           else

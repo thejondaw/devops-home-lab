@@ -1,5 +1,5 @@
 locals {
-  name = "devops-lab-${var.environment}"
+  name = "devops-home-lab-${var.environment}"
 
   global  = data.terraform_remote_state.global.outputs
   network = data.terraform_remote_state.network.outputs

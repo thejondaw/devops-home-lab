@@ -1,8 +1,8 @@
-# devops-lab
+# devops-home-lab
 
-[![CI](https://github.com/thejondaw/devops-lab/actions/workflows/ci.yaml/badge.svg?branch=develop)](https://github.com/thejondaw/devops-lab/actions/workflows/ci.yaml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/thejondaw/devops-lab/badge)](https://scorecard.dev/viewer/?uri=github.com/thejondaw/devops-lab)
-[![Release](https://img.shields.io/github/v/release/thejondaw/devops-lab?sort=semver)](https://github.com/thejondaw/devops-lab/releases)
+[![CI](https://github.com/thejondaw/devops-home-lab/actions/workflows/ci.yaml/badge.svg?branch=develop)](https://github.com/thejondaw/devops-home-lab/actions/workflows/ci.yaml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/thejondaw/devops-home-lab/badge)](https://scorecard.dev/viewer/?uri=github.com/thejondaw/devops-home-lab)
+[![Release](https://img.shields.io/github/v/release/thejondaw/devops-home-lab?sort=semver)](https://github.com/thejondaw/devops-home-lab/releases)
 
 Three-tier Node.js app on AWS EKS: Terraform, ArgoCD, Helm, GitHub Actions with DevSecOps.
 Apps are intentionally bad ([ADR-0002](docs/adr/0002-applications-kept-as-delivered.md)) - platform reports problems, NEVER fixes them.
@@ -16,7 +16,7 @@ Ubuntu / Debian:
 ```shell
 sudo apt update && sudo apt install -y git make docker.io docker-compose-v2
 sudo usermod -aG docker "$USER" && newgrp docker
-git clone https://github.com/thejondaw/devops-lab.git && cd devops-lab
+git clone https://github.com/thejondaw/devops-home-lab.git && cd devops-home-lab
 make up
 ```
 
@@ -26,7 +26,7 @@ macOS:
 xcode-select --install
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 brew install --cask docker && open -a Docker
-git clone https://github.com/thejondaw/devops-lab.git && cd devops-lab
+git clone https://github.com/thejondaw/devops-home-lab.git && cd devops-home-lab
 make up
 ```
 

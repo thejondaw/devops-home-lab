@@ -63,5 +63,5 @@ Modules in `terraform/modules/`, roots in `terraform/live/<env>/<layer>`. Own S3
 
 `make bootstrap` ONCE ([scripts/bootstrap.sh](../scripts/bootstrap.sh)), then Infrastructure workflow.
 
-- State bucket `devops-lab-tfstate-<account-id>` via `terraform init -backend-config` - NO account data in Git
+- State bucket `devops-home-lab-tfstate-<account-id>` via `terraform init -backend-config` - NO account data in Git
 - Repo variables: `AWS_ROLE_ARN` (CI role), `TF_STATE_BUCKET`, `ADMIN_PRINCIPAL_ARNS` (kubectl access)
