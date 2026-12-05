@@ -1,8 +1,5 @@
-# Local shortcuts - the same checks CI runs (.github/workflows/_*.yaml), before you push
-#
-#   make help
-#
-# Infrastructure is NOT applied from here - only by "Infrastructure" workflow (audit log, approvals, OIDC)
+# Same checks as CI, locally. Usage: make help
+# Infrastructure NOT applied here - ONLY Infrastructure workflow (audit, approval, OIDC)
 
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
@@ -21,7 +18,7 @@ help: ## Show this help
 .PHONY: check
 check: app-lint app-test tf-fmt tf-lint tf-test helm-lint security ## Run all checks (without integration & e2e)
 
-# ==================== APPLICATIONS ==================== #
+# Applications
 
 .PHONY: app-install
 app-install: ## Install npm dependencies of applications
@@ -56,7 +53,7 @@ e2e: up ## End-to-end check: web -> api -> PostgreSQL
 app-build: ## Build Docker images (devops-lab/<app>:local)
 	@for app in $(APPS); do docker build -t devops-lab/$$app:local apps/$$app; done
 
-# ===================== TERRAFORM ====================== #
+# Terraform
 
 .PHONY: tf-fmt
 tf-fmt: ## Format Terraform code
@@ -76,7 +73,7 @@ tf-test: ## Validate & test modules (mocked providers, no AWS access needed)
 		terraform -chdir=terraform/modules/$$module test; \
 	done
 
-# ====================== SECURITY ====================== #
+# Security
 
 .PHONY: security
 security: ## Blocking checks: secrets (gitleaks), IaC (Checkov, Trivy), Dockerfiles, workflows
@@ -93,7 +90,7 @@ sast: ## Report-only: application code (Semgrep), dependencies (npm audit)
 	semgrep scan --metrics=off --config p/javascript --config p/nodejsscan --config p/expressjs --config p/owasp-top-ten --exclude node_modules --exclude tests apps || true
 	@for app in $(APPS); do echo "== $$app"; npm --prefix apps/$$app audit --omit=dev || true; done
 
-# ======================== HELM ======================== #
+# Helm
 
 .PHONY: helm-lint
 helm-lint: ## Helm lint, kubeconform validation, kube-linter
@@ -107,19 +104,19 @@ helm-lint: ## Helm lint, kubeconform validation, kube-linter
 		[ "$$chart" = k8s/argocd/apps/ ] || helm template ci $$chart $$values | kube-linter lint --config .kube-linter.yaml -; \
 	done
 
-# ====================== DIAGRAMS ====================== #
+# Diagrams
 
 .PHONY: diagrams
 diagrams: ## Render docs/diagrams/*.py to PNG (needs uv & graphviz)
 	@for d in docs/diagrams/*.py; do echo "== $$d"; uv run --quiet --no-project --with diagrams python $$d; done
 
-# ===================== AWS SETUP ====================== #
+# AWS setup
 
 .PHONY: bootstrap
 bootstrap: ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com
 	@ALERT_EMAIL="$(ALERT_EMAIL)" ./scripts/bootstrap.sh
 
-# ====================== RELEASE ======================= #
+# Release
 
 .PHONY: version
 version: ## Show current version

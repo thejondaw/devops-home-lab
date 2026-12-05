@@ -1,97 +1,140 @@
-<div align="center">
-
 # devops-lab
 
-**Production-style platform for a three-tier app on AWS - built & operated like a real company repository**
-
 [![CI](https://github.com/thejondaw/devops-lab/actions/workflows/ci.yaml/badge.svg?branch=develop)](https://github.com/thejondaw/devops-lab/actions/workflows/ci.yaml)
-[![CodeQL](https://github.com/thejondaw/devops-lab/actions/workflows/codeql.yaml/badge.svg?branch=develop)](https://github.com/thejondaw/devops-lab/actions/workflows/codeql.yaml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/thejondaw/devops-lab/badge)](https://scorecard.dev/viewer/?uri=github.com/thejondaw/devops-lab)
-[![Release](https://img.shields.io/github/v/release/thejondaw/devops-lab?include_prereleases&sort=semver)](https://github.com/thejondaw/devops-lab/releases)
-[![License](https://img.shields.io/github/license/thejondaw/devops-lab)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/thejondaw/devops-lab?sort=semver)](https://github.com/thejondaw/devops-lab/releases)
 
-Terraform · AWS EKS · ArgoCD · Helm · GitHub Actions · DevSecOps
+Three-tier Node.js app on AWS EKS: Terraform, ArgoCD, Helm, GitHub Actions with DevSecOps.
+Apps are intentionally bad ([ADR-0002](docs/adr/0002-applications-kept-as-delivered.md)) - platform reports problems, NEVER fixes them.
 
-</div>
+## Start
 
-> The two Node.js apps are **intentionally bad** (outdated dependencies, bugs, no tests) - like code handed over by another team. The point is the platform around them: it **finds and reports every problem** without touching the code.
+### Local
 
-## Architecture
+Ubuntu / Debian:
+
+```shell
+sudo apt update && sudo apt install -y git make docker.io docker-compose-v2
+sudo usermod -aG docker "$USER" && newgrp docker
+git clone https://github.com/thejondaw/devops-lab.git && cd devops-lab
+make up
+```
+
+macOS:
+
+```shell
+xcode-select --install
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew install --cask docker && open -a Docker
+git clone https://github.com/thejondaw/devops-lab.git && cd devops-lab
+make up
+```
+
+### AWS
+
+~$0.20/hour running, $0 destroyed.
+
+1. Install `aws`, `terraform`, `gh`.
+
+   Ubuntu / Debian:
+
+   ```shell
+   sudo apt install -y curl unzip gnupg lsb-release gh
+   curl -sSfL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o awscliv2.zip && unzip -q awscliv2.zip && sudo ./aws/install
+   curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
+   echo "deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+   sudo apt update && sudo apt install -y terraform
+   ```
+
+   macOS:
+
+   ```shell
+   brew install awscli gh hashicorp/tap/terraform
+   ```
+
+2. AWS Console -> IAM -> Users -> Create user -> policy `AdministratorAccess` -> Security credentials -> Create access key (CLI).
+3. Once per account:
+
+   ```shell
+   aws configure                                # Access key, region us-east-2
+   gh auth login
+   make bootstrap ALERT_EMAIL=you@example.com   # State bucket, CI role, budget, repo variables
+   ```
+
+   Confirm subscription in AWS email.
+
+4. GitHub -> Actions -> **Infrastructure** -> Run workflow (branch `main`):
+
+   | Action | Then | Result |
+   | --- | --- | --- |
+   | `apply` | Review deployments -> Approve | ~35 min. Summary shows site URL & ArgoCD access |
+   | `destroy` | Review deployments -> Approve | Also nightly at 08:00 UTC |
+
+## Commands
+
+| Command | What |
+| --- | --- |
+| `make up` / `down` | Local stack start / stop & delete database |
+| `make e2e` | Local stack + check web -> api -> database |
+| `make check` | ALL checks CI runs |
+| `make security` | Blocking scans: secrets, IaC, Dockerfiles, workflows |
+| `make sast` | App code report (Semgrep, npm audit) |
+| `make bootstrap ALERT_EMAIL=` | One-time AWS setup |
+| `make bump VERSION=x.y.z` | Version everywhere (release branch) |
+| `make help` | All targets |
+
+## URLs
+
+| What | URL |
+| --- | --- |
+| Web (local) | http://localhost:4000 |
+| API (local) | http://localhost:3000/api/status |
+| Web (AWS) | `https://<id>.cloudfront.net` - workflow summary |
+| ArgoCD (AWS) | https://localhost:8080 - port-forward from workflow summary |
+
+## Map
 
 ![Architecture](docs/diagrams/architecture.png)
 
-## Delivery
+```
+apps/               api & web - kept as delivered
+helm/charts/        App charts
+k8s/argocd/         App of apps & AppProject
+terraform/modules/  Tested modules
+terraform/live/     global + prod/<layer>
+.github/workflows/  CI, release, infrastructure
+.github/actions/    Shared tool installer
+scripts/            Bootstrap, version bump, layers
+docs/               Architecture, ADRs, diagrams
+```
+
+## Tools
+
+| Tool | Role | Driven by |
+| --- | --- | --- |
+| Terraform | AWS: VPC, EKS, RDS, CloudFront, alarms | Infrastructure workflow |
+| ArgoCD | Deploys charts from `main` | Terraform (platform layer) |
+| Helm | App packaging | ArgoCD |
+| External Secrets | RDS password -> Kubernetes Secret | ArgoCD |
+| GHCR | Images, provenance, SBOM | CI, Release workflow |
+| gitleaks, Trivy, Checkov, TFLint | Secrets & IaC - block | CI |
+| kubeconform, kube-linter | Kubernetes manifests - block | CI |
+| actionlint, zizmor, shellcheck | Workflows & scripts - block | CI |
+| hadolint | Dockerfiles - block | CI |
+| CodeQL, Semgrep, SonarQube | SAST - report | CI, CodeQL workflow |
+| npm audit, Dependency Review | SCA - report | CI, PR workflow |
+| OWASP ZAP | DAST - report | CI (E2E) |
+| Renovate | Dependency updates (NOT app npm) | Renovate app |
+| Docker Compose | Local stack, E2E | make, CI |
+
+## Workflow
 
 ![Delivery](docs/diagrams/delivery.png)
 
-GitFlow-lite · SemVer · Conventional Commits · images in GHCR with signed provenance and SBOM · details in [CONTRIBUTING](CONTRIBUTING.md)
-
-## DevSecOps pipeline
-
-| Stage | Tools | Blocks merge |
-| --- | --- | :---: |
-| Secrets | gitleaks (full git history), Trivy, GitHub push protection | ✅ |
-| IaC | Checkov, Trivy, TFLint, `terraform test` | ✅ |
-| Kubernetes | kubeconform, kube-linter, Checkov (Helm) | ✅ |
-| Pipeline | actionlint, zizmor, OpenSSF Scorecard | ✅ |
-| Containers | hadolint · Trivy image scan, smoke test | ✅ · report |
-| SAST | CodeQL, Semgrep, SonarQube | report |
-| SCA | npm audit, Dependency Review, Renovate | report |
-| Tests | unit · integration (PostgreSQL) · E2E (docker compose) | ✅ |
-| DAST | OWASP ZAP baseline against running stack | report |
-| Supply chain | SBOM (CycloneDX), build provenance attestations (Sigstore) | - |
-
-Platform code is held to zero findings; application findings are reported, not blocked - [why](docs/adr/0006-security-scanning.md).
-
-## Highlights
-
-- **Zero static credentials** - GitHub -> AWS via OIDC, pods -> AWS via Pod Identity, DB password generated by AWS
-- **Build once, promote** - release ships the exact image that was tested, no rebuild
-- **Ephemeral & cheap** - SPOT, fck-nat, CloudFront without domain, nightly destroy: ~$150/month if forgotten, a few dollars per demo
-- **Hardened Kubernetes** - PSS `restricted`, NetworkPolicy, non-root, read-only FS, PDB, AppProject
-- **Decisions are written down** - [Architecture Decision Records](docs/adr/)
-
-## Quick start
-
-```shell
-make up      # web -> api -> PostgreSQL locally: http://localhost:4000
-make check   # everything CI checks
-make help    # all commands
-```
-
-## Run on AWS
-
-~$0.20/hour while running, **$0 when destroyed**. Needs `aws`, `terraform`, `gh`, `make`.
-
-**Once - prepare the account**
-
-1. AWS Console -> IAM -> Users -> Create user `admin` -> policy `AdministratorAccess` -> Security credentials -> Create access key (CLI)
-2. Then:
-
-```shell
-aws configure                                # access key, region: us-east-2
-gh auth login
-make bootstrap ALERT_EMAIL=you@example.com   # state bucket, CI role, budget, GitHub variables
-```
-
-Confirm the subscription in the email from AWS Notifications.
-
-**Every time - start & stop**
-
-| | GitHub -> Actions -> **Infrastructure** -> Run workflow (branch `main`) | |
+| Branch | From | Into |
 | --- | --- | --- |
-| Start | `apply` -> Review deployments -> **Approve** | ~35 min, Summary shows site URL & ArgoCD access |
-| Stop | `destroy` -> Review deployments -> **Approve** | or automatically every night at 08:00 UTC |
+| `feature/*`, `fix/*` | `develop` | `develop` (squash) |
+| `release/x.y.z` | `develop` | `main` (merge commit) |
+| `hotfix/x.y.z` | `main` | `main` (merge commit) |
 
-## Repository
-
-```
-apps/            api & web (kept as delivered) + tests
-helm/charts/     Helm charts of applications
-k8s/argocd/      ArgoCD app-of-apps & AppProject
-terraform/       modules/ (tested) & live/<env>/<layer>
-.github/         CI/CD, release, security workflows
-docs/            architecture, ADRs, diagrams (Python code -> PNG)
-```
-
-[Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [ADRs](docs/adr/) · [Security](SECURITY.md)
+Merge into `main` -> tag, GitHub Release, images promoted, back-merge PR. Details: [CONTRIBUTING](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [ADRs](docs/adr/) · [Security](SECURITY.md)

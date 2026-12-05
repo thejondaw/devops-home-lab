@@ -1,17 +1,12 @@
 locals {
-  # Name prefix - All Resources
   name = "devops-lab-${var.environment}"
 
-  # Outputs - Network, EKS, Database & Edge components
   network  = data.terraform_remote_state.network.outputs
   eks      = data.terraform_remote_state.eks.outputs
   database = data.terraform_remote_state.database.outputs
   edge     = data.terraform_remote_state.edge.outputs
 }
 
-# =================== REMOTE STATE =================== #
-
-# Fetch - Network outputs
 data "terraform_remote_state" "network" {
   backend = "s3"
 
@@ -22,7 +17,6 @@ data "terraform_remote_state" "network" {
   }
 }
 
-# Fetch - EKS outputs
 data "terraform_remote_state" "eks" {
   backend = "s3"
 
@@ -33,7 +27,6 @@ data "terraform_remote_state" "eks" {
   }
 }
 
-# Fetch - Database outputs
 data "terraform_remote_state" "database" {
   backend = "s3"
 
@@ -44,7 +37,6 @@ data "terraform_remote_state" "database" {
   }
 }
 
-# Fetch - Edge outputs (ALB target group)
 data "terraform_remote_state" "edge" {
   backend = "s3"
 
@@ -55,12 +47,8 @@ data "terraform_remote_state" "edge" {
   }
 }
 
-# Fetch - Account ID
 data "aws_caller_identity" "current" {}
 
-# ==================== PLATFORM ====================== #
-
-# Platform - ArgoCD, AWS Load Balancer Controller, External Secrets
 module "platform" {
   source = "../../../modules/platform"
 
@@ -69,13 +57,13 @@ module "platform" {
   cluster_name = local.eks.cluster_name
   vpc_id       = local.network.vpc_id
 
-  # Secrets - RDS master secret & all secrets with "<environment>/" prefix
+  # RDS master secret + ALL "<environment>/*" secrets
   secrets_manager_arns = [
     local.database.db_secret_arn,
     "arn:aws:secretsmanager:${var.region}:${data.aws_caller_identity.current.account_id}:secret:${var.environment}/*"
   ]
 
-  # GitOps - App of Apps gets infrastructure data from Terraform (no hardcoded hosts in git)
+  # Infrastructure data for apps - NO hardcoded hosts in Git
   gitops = var.gitops
   apps_values = {
     environment = var.environment

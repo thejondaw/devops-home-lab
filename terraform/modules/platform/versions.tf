@@ -1,4 +1,3 @@
-# Provider - Terraform
 terraform {
   required_version = ">= 1.10.0"
 

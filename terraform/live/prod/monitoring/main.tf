@@ -1,17 +1,12 @@
 locals {
-  # Name prefix - All Resources
   name = "devops-lab-${var.environment}"
 
-  # Outputs - Global, EKS, Database & Edge components
   global   = data.terraform_remote_state.global.outputs
   eks      = data.terraform_remote_state.eks.outputs
   database = data.terraform_remote_state.database.outputs
   edge     = data.terraform_remote_state.edge.outputs
 }
 
-# =================== REMOTE STATE =================== #
-
-# Fetch - Global outputs (SNS topic)
 data "terraform_remote_state" "global" {
   backend = "s3"
 
@@ -22,7 +17,6 @@ data "terraform_remote_state" "global" {
   }
 }
 
-# Fetch - EKS outputs
 data "terraform_remote_state" "eks" {
   backend = "s3"
 
@@ -33,7 +27,6 @@ data "terraform_remote_state" "eks" {
   }
 }
 
-# Fetch - Database outputs
 data "terraform_remote_state" "database" {
   backend = "s3"
 
@@ -44,7 +37,6 @@ data "terraform_remote_state" "database" {
   }
 }
 
-# Fetch - Edge outputs (ALB)
 data "terraform_remote_state" "edge" {
   backend = "s3"
 
@@ -55,9 +47,6 @@ data "terraform_remote_state" "edge" {
   }
 }
 
-# ==================== MONITORING ==================== #
-
-# Alarms - Application, Kubernetes & Database -> SNS -> Email
 module "monitoring" {
   source = "../../../modules/monitoring"
 

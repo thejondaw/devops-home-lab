@@ -1,9 +1,6 @@
-# Infrastructure - apply / destroy environment layers in dependency order
-#
-# - Manual only: environment "prod" requires approval (Settings -> Environments)
-# - Nightly destroy: ephemeral environment - a forgotten cluster doesn't run (and cost) for a month
-#   Disable: repository variable NIGHTLY_DESTROY = false
-# - "global" layer (GitHub OIDC role, alerts, budget) is applied once locally by "make bootstrap" - CI role lives there
+# Infrastructure: plan | apply | destroy layers in order. Manual ONLY, prod needs approval
+# Nightly destroy - forgotten cluster doesn't cost for a month. Off: variable NIGHTLY_DESTROY=false
+# "global" layer NOT here - make bootstrap (CI role lives there)
 name: Infrastructure
 
 on:
@@ -34,10 +31,8 @@ env:
   TF_VERSION: 1.15.3
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
-  LAYERS: network eks database edge platform monitoring
-  # Cluster admins for local kubectl - repository variable, keeps account ID out of Git
+  # Repo variables - account ID NOT in Git
   TF_VAR_admin_principal_arns: ${{ vars.ADMIN_PRINCIPAL_ARNS || '[]' }}
-  # State bucket - created by "make bootstrap", not in Git (bucket name contains account ID)
   TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
   TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
 
@@ -57,7 +52,7 @@ jobs:
       - name: Check configuration
         if: vars.AWS_ROLE_ARN == '' || vars.TF_STATE_BUCKET == ''
         run: |
-          echo "::error::Repository variables AWS_ROLE_ARN / TF_STATE_BUCKET are not set - run 'make bootstrap' once (see README)"
+          echo "::error::No AWS_ROLE_ARN / TF_STATE_BUCKET - make bootstrap"
           exit 1
 
       - name: Checkout
@@ -78,25 +73,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
 
       - name: Terraform ${{ inputs.action }}
-        run: |
-          layers="$LAYERS"
-          # Destroy - reverse order (platform removes ArgoCD apps before EKS is gone)
-          [ "$ACTION" = destroy ] && layers=$(echo "$LAYERS" | tr ' ' '\n' | tac | tr '\n' ' ')
-
-          for layer in $layers; do
-            dir="terraform/live/$ENVIRONMENT/$layer"
-            echo "::group::$ACTION $layer"
-            terraform -chdir="$dir" init -backend-config="bucket=$TF_STATE_BUCKET"
-            case "$ACTION" in
-              # Plan of next layers needs outputs of previous ones - plan stops at first layer with changes
-              plan)    terraform -chdir="$dir" plan -detailed-exitcode -lock=false && rc=0 || rc=$?
-                       [ "$rc" -eq 1 ] && exit 1
-                       [ "$rc" -eq 2 ] && { echo "::notice::$layer has changes - next layers are not planned"; echo "::endgroup::"; break; } ;;
-              apply)   terraform -chdir="$dir" apply -auto-approve ;;
-              destroy) terraform -chdir="$dir" destroy -auto-approve ;;
-            esac
-            echo "::endgroup::"
-          done
+        run: scripts/terraform-layers.sh "$ACTION" "$ENVIRONMENT"
 
       - name: Access summary
         if: inputs.action == 'apply'
@@ -142,7 +119,7 @@ jobs:
                --query 'length(Vpcs)' --output text | grep -qv '^0$'; then
             echo "up=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Environment $ENVIRONMENT is down - nothing to destroy"
+            echo "$ENVIRONMENT is down - nothing to destroy"
           fi
 
       - name: Checkout
@@ -160,11 +137,4 @@ jobs:
 
       - name: Terraform destroy
         if: steps.check.outputs.up == 'true'
-        run: |
-          for layer in $(echo "$LAYERS" | tr ' ' '\n' | tac); do
-            dir="terraform/live/$ENVIRONMENT/$layer"
-            echo "::group::destroy $layer"
-            terraform -chdir="$dir" init -backend-config="bucket=$TF_STATE_BUCKET"
-            terraform -chdir="$dir" destroy -auto-approve
-            echo "::endgroup::"
-          done
+        run: scripts/terraform-layers.sh destroy "$ENVIRONMENT"

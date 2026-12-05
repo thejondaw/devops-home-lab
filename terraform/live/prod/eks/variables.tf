@@ -1,10 +1,8 @@
-# Variable - AWS Region
 variable "region" {
   description = "AWS Region"
   type        = string
 }
 
-# Variable - Environment
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -15,15 +13,11 @@ variable "environment" {
   }
 }
 
-# Variable - S3 Bucket - Terraform State
 variable "state_bucket" {
   description = "S3 bucket with terraform state of other components"
   type        = string
 }
 
-# ============ EKS CLUSTER CONFIGURATION ============= #
-
-# Variable - EKS Configuration
 variable "eks_configuration" {
   description = "EKS cluster & node group configuration"
   type = object({
@@ -36,7 +30,6 @@ variable "eks_configuration" {
   })
 }
 
-# Variable - Cluster Admins
 variable "admin_principal_arns" {
   description = "IAM users/roles with cluster-admin access (GitHub Actions role is added automatically)"
   type        = list(string)

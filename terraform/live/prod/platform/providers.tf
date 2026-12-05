@@ -1,8 +1,6 @@
-# Provider - AWS
 provider "aws" {
   region = var.region
 
-  # Tags - All Resources
   default_tags {
     tags = {
       Project     = "devops-lab"
@@ -13,7 +11,6 @@ provider "aws" {
   }
 }
 
-# Provider - Helm
 provider "helm" {
   kubernetes = {
     host                   = local.eks.cluster_endpoint
@@ -27,7 +24,6 @@ provider "helm" {
   }
 }
 
-# Provider - kubectl
 provider "kubectl" {
   host                   = local.eks.cluster_endpoint
   cluster_ca_certificate = base64decode(local.eks.cluster_certificate_authority_data)

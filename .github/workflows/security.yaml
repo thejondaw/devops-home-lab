@@ -1,4 +1,4 @@
-# Security - weekly scan of default branches (new CVEs & rules appear without code changes)
+# Weekly - new CVEs & rules appear without code changes
 name: Security
 
 on:

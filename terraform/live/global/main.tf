@@ -1,11 +1,8 @@
-# ================ TERRAFORM STATE =================== #
-
-# S3 Bucket - Terraform State (created manually before first apply)
+# State bucket - created by make bootstrap
 data "aws_s3_bucket" "terraform_state" {
   bucket = var.state_bucket
 }
 
-# Enable - Versioning for State Files
 resource "aws_s3_bucket_versioning" "terraform_state" {
   bucket = data.aws_s3_bucket.terraform_state.id
 
@@ -14,7 +11,6 @@ resource "aws_s3_bucket_versioning" "terraform_state" {
   }
 }
 
-# Enable - Server-Side Encryption
 resource "aws_s3_bucket_server_side_encryption_configuration" "terraform_state" {
   bucket = data.aws_s3_bucket.terraform_state.id
 
@@ -25,7 +21,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "terraform_state" 
   }
 }
 
-# Block - Public Access
 resource "aws_s3_bucket_public_access_block" "terraform_state" {
   bucket = data.aws_s3_bucket.terraform_state.id
 
@@ -35,15 +30,12 @@ resource "aws_s3_bucket_public_access_block" "terraform_state" {
   restrict_public_buckets = true
 }
 
-# ================ GITHUB ACTIONS OIDC =============== #
-
-# OIDC Provider - GitHub Actions
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
 }
 
-# IAM Role - GitHub Actions (instead of static access keys)
+# CI role - OIDC, NO static keys
 resource "aws_iam_role" "github_actions" {
   name = "devops-lab-github-actions"
 
@@ -61,7 +53,7 @@ resource "aws_iam_role" "github_actions" {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           }
           StringLike = {
-            # Immutable subject: repo:<owner>@<owner-id>/<repo>@<repo-id>:... - a recreated repo with the same name gets no access
+            # Immutable subject (owner & repo IDs) - recreated repo with same name gets NO access
             "token.actions.githubusercontent.com:sub" = "${var.github_oidc_subject_prefix}:*"
           }
         }
@@ -70,20 +62,18 @@ resource "aws_iam_role" "github_actions" {
   })
 }
 
-# Attach - Admin Policy (Terraform creates IAM, VPC, EKS, RDS)
+# Admin - Terraform creates IAM, VPC, EKS, RDS
 resource "aws_iam_role_policy_attachment" "github_actions_admin" {
   role       = aws_iam_role.github_actions.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }
 
-# ===================== ALERTS ======================= #
-
-# SNS Topic - Alerts from all environments (global - email subscription survives env recreation)
+# Global - email subscription survives environment recreation
 resource "aws_sns_topic" "alerts" {
   name = "devops-lab-alerts"
 }
 
-# Subscription - Email (AWS sends confirmation email once - click the link)
+# AWS sends confirmation email ONCE
 resource "aws_sns_topic_subscription" "alerts_email" {
   count = var.alert_email != "" ? 1 : 0
 
@@ -92,9 +82,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
   endpoint  = var.alert_email
 }
 
-# ===================== BUDGETS ====================== #
-
-# Budget - Monthly Cost Alert (created only if email is set)
+# ONLY with email
 resource "aws_budgets_budget" "monthly" {
   count = var.alert_email != "" ? 1 : 0
 

@@ -1,3 +1,3 @@
-# CI - Test values (render optional templates like TargetGroupBinding)
+# CI ONLY - renders optional templates
 targetGroupBinding:
   targetGroupARN: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/devops-lab-prod-tg/0123456789abcdef

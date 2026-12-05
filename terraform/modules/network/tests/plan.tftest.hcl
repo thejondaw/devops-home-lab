@@ -44,7 +44,6 @@ variables {
   }
 }
 
-# Test - Subnets of every tier in every AZ
 run "two_azs" {
   command = plan
 
@@ -69,7 +68,6 @@ run "two_azs" {
   }
 }
 
-# Test - Tier with wrong number of CIDRs is rejected
 run "bad_tier_length" {
   command = plan
 

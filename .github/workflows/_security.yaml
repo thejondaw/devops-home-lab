@@ -1,25 +1,9 @@
-# Reusable - Repository security
-#
-# | Job                     | What                                                        | Blocks |
-# | ----------------------- | ----------------------------------------------------------- | ------ |
-# | Secrets (gitleaks)      | Secrets in the WHOLE git history, not only current files    | yes    |
-# | Secrets (Trivy)         | Secrets in current files (different rule set)               | yes    |
-# | IaC (Checkov)           | Terraform, Dockerfiles, GitHub Actions - security policies  | yes    |
-# | IaC (Trivy)             | Terraform, Helm charts, Dockerfiles - misconfigurations     | yes    |
-# | Dockerfile (hadolint)   | Dockerfile best practices                                   | yes    |
-# | Workflows               | GitHub Actions: syntax (actionlint), security (zizmor)      | yes    |
-# | SAST (Semgrep)          | Application code: OWASP Top 10, Node.js & Express rules     | no     |
-#
-# Application code (apps/) is reported, not blocked (ADR-0002). Platform code (IaC, CI) is blocked.
-#
-# Accepted findings live in .gitleaksignore, .checkov.yaml, .trivyignore.yaml - each with a reason.
-# A new finding fails CI: fix it or accept it with a reason in a reviewed PR (docs/adr/0006-security-scanning.md).
-# Results are uploaded to GitHub code scanning (Security -> Code scanning) as SARIF.
+# Repo security. Platform code blocks, app code (apps/) report ONLY (ADR-0002)
+# Accepted findings: .gitleaksignore, .checkov.yaml, .trivyignore.yaml - each with reason
 name: Security
 
 on:
   workflow_call:
-    # Scope switches - CI runs a scanner only when its scope changed. Secret scans always run.
     inputs:
       iac:
         description: Checkov & Trivy config (Terraform, Helm, Dockerfiles)
@@ -43,13 +27,13 @@ permissions:
 
 env:
   # renovate: datasource=github-releases depName=gitleaks/gitleaks
-  GITLEAKS_VERSION: v8.30.1
+  GITLEAKS_VERSION: 8.30.1
   # renovate: datasource=pypi depName=checkov
   CHECKOV_VERSION: 3.4.11
   # renovate: datasource=github-releases depName=hadolint/hadolint
   HADOLINT_VERSION: v2.15.1
   # renovate: datasource=github-releases depName=rhysd/actionlint
-  ACTIONLINT_VERSION: v1.7.12
+  ACTIONLINT_VERSION: 1.7.12
   # renovate: datasource=pypi depName=zizmor
   ZIZMOR_VERSION: 1.33.1
   # renovate: datasource=pypi depName=semgrep
@@ -63,19 +47,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # Whole history - a secret deleted in a later commit is still leaked
+          fetch-depth: 0 # WHOLE history - deleted secret is still leaked
           persist-credentials: false
 
       - name: Install gitleaks
-        run: |
-          version="${GITLEAKS_VERSION#v}"
-          base="https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION"
-          cd "$RUNNER_TEMP"
-          curl -sSfLO "$base/gitleaks_${version}_linux_x64.tar.gz"
-          curl -sSfLO "$base/gitleaks_${version}_checksums.txt"
-          grep "gitleaks_${version}_linux_x64.tar.gz" "gitleaks_${version}_checksums.txt" | sha256sum -c -
-          tar -xzf "gitleaks_${version}_linux_x64.tar.gz" gitleaks
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-tool
+        with:
+          binary: gitleaks
+          url: https://github.com/gitleaks/gitleaks/releases/download/v${{ env.GITLEAKS_VERSION }}/gitleaks_${{ env.GITLEAKS_VERSION }}_linux_x64.tar.gz
+          checksums-url: https://github.com/gitleaks/gitleaks/releases/download/v${{ env.GITLEAKS_VERSION }}/gitleaks_${{ env.GITLEAKS_VERSION }}_checksums.txt
 
       - name: Scan git history
         run: gitleaks git --redact --verbose --exit-code 1 .
@@ -176,13 +156,11 @@ jobs:
           persist-credentials: false
 
       - name: Install hadolint
-        run: |
-          base="https://github.com/hadolint/hadolint/releases/download/$HADOLINT_VERSION"
-          cd "$RUNNER_TEMP"
-          curl -sSfLO "$base/hadolint-linux-x86_64"
-          curl -sSfL "$base/checksums.sha256" | grep 'hadolint-linux-x86_64$' | sed 's/\*//' | sha256sum -c -
-          install -m 755 hadolint-linux-x86_64 "$RUNNER_TEMP/hadolint"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-tool
+        with:
+          binary: hadolint
+          url: https://github.com/hadolint/hadolint/releases/download/${{ env.HADOLINT_VERSION }}/hadolint-linux-x86_64
+          checksums-url: https://github.com/hadolint/hadolint/releases/download/${{ env.HADOLINT_VERSION }}/checksums.sha256
 
       - name: Lint Dockerfiles
         run: hadolint apps/*/Dockerfile
@@ -198,26 +176,20 @@ jobs:
           persist-credentials: false
 
       - name: Install actionlint
-        run: |
-          version="${ACTIONLINT_VERSION#v}"
-          base="https://github.com/rhysd/actionlint/releases/download/$ACTIONLINT_VERSION"
-          cd "$RUNNER_TEMP"
-          curl -sSfLO "$base/actionlint_${version}_linux_amd64.tar.gz"
-          curl -sSfL "$base/actionlint_${version}_checksums.txt" | grep "linux_amd64.tar.gz" | sha256sum -c -
-          tar -xzf "actionlint_${version}_linux_amd64.tar.gz" actionlint
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-tool
+        with:
+          binary: actionlint
+          url: https://github.com/rhysd/actionlint/releases/download/v${{ env.ACTIONLINT_VERSION }}/actionlint_${{ env.ACTIONLINT_VERSION }}_linux_amd64.tar.gz
+          checksums-url: https://github.com/rhysd/actionlint/releases/download/v${{ env.ACTIONLINT_VERSION }}/actionlint_${{ env.ACTIONLINT_VERSION }}_checksums.txt
 
-      # Syntax, expressions, shellcheck of "run:" scripts
       - name: actionlint
         run: actionlint -color
 
-      # Security: injections, excessive permissions, credential persistence, unpinned & impostor actions
       - name: zizmor
         env:
-          GH_TOKEN: ${{ github.token }} # Online audits: known-vulnerable & impostor action commits
+          GH_TOKEN: ${{ github.token }} # Online audits: vulnerable & impostor actions
         run: pipx run "zizmor==$ZIZMOR_VERSION" --min-severity medium --format github .github/workflows
 
-      # Shell scripts (bootstrap, version bump) - shellcheck is preinstalled on GitHub runners
       - name: shellcheck
         run: shellcheck scripts/*.sh
 
@@ -234,7 +206,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Report only - findings in application code don't block (ADR-0002)
       - name: Scan application code
         run: |
           pipx run "semgrep==$SEMGREP_VERSION" scan --metrics=off \

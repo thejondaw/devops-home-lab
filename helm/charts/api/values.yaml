@@ -1,19 +1,18 @@
-# Replicas - 2+ for HA: SPOT node can be taken back by AWS at any time
+# 2+ - SPOT node can vanish any time
 replicaCount: 2
 
-# PodDisruptionBudget - keep at least 1 pod during node drain / upgrade
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
-# Spread pods across AZs & nodes ("ScheduleAnyway" - don't block scheduling if one AZ has no capacity)
+# ScheduleAnyway - full AZ does NOT block scheduling
 topologySpread:
   enabled: true
 
-# Image - repository (ghcr.io/<owner>/devops-lab/<app>) is set by ArgoCD root app from Terraform
+# Repository set by ArgoCD root app (Terraform)
 image:
   repository: devops-lab/api
-  tag: "1.1.0" # Release version - set by scripts/bump-version.sh on release branch
+  tag: "1.1.0" # Set by make bump
   pullPolicy: IfNotPresent
 
 service:
@@ -29,30 +28,28 @@ resources:
     cpu: 50m
     memory: 64Mi
 
-# Readiness - API answers & DB is reachable
 readinessProbe:
   path: /api/status
   initialDelaySeconds: 5
   periodSeconds: 10
 
-# Liveness - process is listening (no DB check - DB outage must not restart pods)
+# NO DB check - DB outage must NOT restart pods
 livenessProbe:
   initialDelaySeconds: 15
   periodSeconds: 20
 
-# Database - set by ArgoCD root app (values come from Terraform outputs)
+# Set by ArgoCD root app (Terraform)
 database:
   host: ""
   port: 5432
   name: ""
-  secretArn: "" # RDS master secret in AWS Secrets Manager (username & password)
+  secretArn: "" # RDS master secret
 
-# External Secrets - AWS Secrets Manager -> Kubernetes Secret
 externalSecret:
   storeName: aws-secrets-manager
   refreshInterval: 1h
 
-# Network Policy - only web pods can reach API
+# ONLY web pods reach api
 networkPolicy:
   enabled: true
   allowFrom:

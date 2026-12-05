@@ -1,5 +1,4 @@
-# Reusable - Helm charts: lint & render, validate manifests against Kubernetes & CRD schemas,
-# check Kubernetes best practices & security (kube-linter)
+# Helm charts: lint, schema validation (kubeconform), best practices (kube-linter)
 name: Helm
 
 on:
@@ -15,9 +14,9 @@ env:
   KUBECONFORM_VERSION: v0.8.0
   # renovate: datasource=github-releases depName=stackrox/kube-linter
   KUBE_LINTER_VERSION: v0.8.3
-  # No checksums file in kube-linter releases - hash pinned here (update together with version)
+  # NO checksums file in releases - update together with version
   KUBE_LINTER_SHA256: 1a6d8419b11971372971fdbc22682b684ebfb7cf1c39591662d1b6ca736c41df
-  # Kubernetes version of EKS cluster (terraform/live/*/eks/terraform.tfvars)
+  # Same as EKS (terraform/live/prod/eks)
   KUBERNETES_VERSION: 1.36.0
 
 jobs:
@@ -36,19 +35,17 @@ jobs:
           version: ${{ env.HELM_VERSION }}
 
       - name: Install kubeconform
-        run: |
-          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz" \
-            | tar -xz -C "$RUNNER_TEMP" kubeconform
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-tool
+        with:
+          binary: kubeconform
+          url: https://github.com/yannh/kubeconform/releases/download/${{ env.KUBECONFORM_VERSION }}/kubeconform-linux-amd64.tar.gz
 
       - name: Install kube-linter
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -sSfLO "https://github.com/stackrox/kube-linter/releases/download/$KUBE_LINTER_VERSION/kube-linter-linux.tar.gz"
-          echo "$KUBE_LINTER_SHA256  kube-linter-linux.tar.gz" | sha256sum -c -
-          tar -xzf kube-linter-linux.tar.gz kube-linter
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-tool
+        with:
+          binary: kube-linter
+          url: https://github.com/stackrox/kube-linter/releases/download/${{ env.KUBE_LINTER_VERSION }}/kube-linter-linux.tar.gz
+          sha256: ${{ env.KUBE_LINTER_SHA256 }}
 
-      # helm lint -> kubeconform (schemas) -> kube-linter (best practices & security)
       - name: Lint & validate
         run: make helm-lint

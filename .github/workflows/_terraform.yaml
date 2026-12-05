@@ -1,4 +1,4 @@
-# Reusable - Terraform checks (no cloud access needed): format, lint, validate, module tests with mocked providers
+# Terraform: fmt, lint, validate, module tests. NO cloud access (mocked providers)
 name: Terraform
 
 on:
