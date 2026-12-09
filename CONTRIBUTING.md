@@ -114,4 +114,4 @@ Known bugs = `test.failing(...)` ([ADR-0002](docs/adr/0002-applications-kept-as-
 Platform code (Terraform, Helm, Dockerfiles, workflows, scripts): ANY finding blocks. Fix it or accept with reason in `.checkov.yaml`, `.trivyignore.yaml`, `.kube-linter.yaml`, `.hadolint.yaml`, `.gitleaksignore`.
 App code: report ONLY ([ADR-0006](docs/adr/0006-security-scanning.md)).
 
-Local tools for `make check`: Node.js 22, Docker or Podman with compose, Terraform, Terragrunt, TFLint, Helm, kubeconform, kube-linter, gitleaks, Checkov, Trivy, hadolint, actionlint, zizmor, shellcheck, Semgrep.
+Local tools for `make check`: Node.js 22, Docker or Podman with compose, Terraform, Terragrunt, Python 3.13, ansible-lint, TFLint, Helm, kubeconform, kube-linter, gitleaks, Checkov, Trivy, hadolint, actionlint, zizmor, shellcheck, Semgrep.

@@ -38,6 +38,7 @@ env:
   # Repo variables - account ID NOT in Git
   TF_VAR_admin_principal_arns: ${{ vars.ADMIN_PRINCIPAL_ARNS || '[]' }}
   TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }} # root.hcl
+  ANSIBLE_CONFIG: ${{ github.workspace }}/ansible/ansible.cfg
 
 jobs:
   terraform:
@@ -109,6 +110,20 @@ jobs:
 
           Destroy when done: Actions -> Infrastructure -> destroy (or nightly at 08:00 UTC)
           EOF
+
+      # Site, ArgoCD, lockdown. Read ONLY - fails job, env stays for debugging
+      - name: Setup Python
+        if: inputs.action == 'apply'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13" # ansible-core 2.22 needs >= 3.13
+
+      - name: Smoke test
+        if: inputs.action == 'apply'
+        run: |
+          pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
+          ansible-galaxy collection install -r ansible/requirements.yml
+          ansible-playbook ansible/smoke.yml
 
   nightly-destroy:
     name: Nightly destroy

@@ -75,7 +75,7 @@ resource "aws_sns_topic" "alerts" {
 
 # AWS sends confirmation email ONCE
 resource "aws_sns_topic_subscription" "alerts_email" {
-  count = var.alert_email != "" ? 1 : 0
+  count = nonsensitive(var.alert_email != "") ? 1 : 0 # Email hidden, "is set" is NOT secret
 
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
@@ -84,7 +84,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 
 # ONLY with email
 resource "aws_budgets_budget" "monthly" {
-  count = var.alert_email != "" ? 1 : 0
+  count = nonsensitive(var.alert_email != "") ? 1 : 0 # Email hidden, "is set" is NOT secret
 
   name         = "devops-home-lab-monthly"
   budget_type  = "COST"

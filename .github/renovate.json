@@ -44,6 +44,13 @@
       "rangeStrategy": "update-lockfile"
     }
   ],
+  "pip_requirements": {
+    "enabled": false
+  },
+  "pip-compile": {
+    "description": "Ansible venv - recompiles hashed requirements.txt from requirements.in",
+    "managerFilePatterns": ["/^ansible/requirements\\.txt$/"]
+  },
   "customManagers": [
     {
       "description": "Versions with '# renovate:' comment (workflows, .tflint.hcl, Terraform chart versions)",

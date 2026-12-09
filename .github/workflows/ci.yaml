@@ -24,6 +24,7 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       helm: ${{ steps.filter.outputs.helm }}
       terraform: ${{ steps.filter.outputs.terraform }}
+      ansible: ${{ steps.filter.outputs.ansible }}
       iac: ${{ steps.filter.outputs.iac }}
       dockerfile: ${{ steps.filter.outputs.dockerfile }}
       workflows: ${{ steps.filter.outputs.workflows }}
@@ -46,7 +47,7 @@ jobs:
           if [[ "$EVENT" == "workflow_dispatch" || "$BRANCH" == release/* || "$BRANCH" == hotfix/* \
                 || -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$BASE_SHA" 2>/dev/null; then
             echo "Running all pipelines"
-            for key in api web helm terraform iac dockerfile workflows sast; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            for key in api web helm terraform ansible iac dockerfile workflows sast; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
 
@@ -59,6 +60,7 @@ jobs:
             echo "web=$(match '^apps/web/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "helm=$(match '^helm/|^k8s/|^\.github/workflows/(ci|_helm)\.yaml$')"
             echo "terraform=$(match '^terraform/|^\.tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
+            echo "ansible=$(match '^ansible/|^\.ansible-lint$|^\.github/workflows/(ci|_ansible)\.yaml$')"
             # Scanners ONLY for changed scope. Secret scans ALWAYS run
             echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.checkov\.yaml$|^\.trivyignore\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
             echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^\.hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
@@ -109,6 +111,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.terraform == 'true'
     uses: ./.github/workflows/_terraform.yaml
+
+  ansible:
+    name: Ansible
+    needs: changes
+    if: needs.changes.outputs.ansible == 'true'
+    uses: ./.github/workflows/_ansible.yaml
 
   security:
     name: Security
@@ -224,7 +232,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, api, web, helm, terraform, security, e2e, sonar]
+    needs: [changes, api, web, helm, terraform, ansible, security, e2e, sonar]
     runs-on: ubuntu-latest
     steps:
       - name: Check results

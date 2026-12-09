@@ -16,7 +16,7 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: check
-check: app-lint app-test tf-fmt tf-lint tf-test tf-live helm-lint security ## Run all checks (without integration & e2e)
+check: app-lint app-test tf-fmt tf-lint tf-test tf-live ansible-lint helm-lint security ## Run all checks (without integration & e2e)
 
 # Applications
 
@@ -95,7 +95,7 @@ plan: ## Plan ALL prod layers (AWS credentials, TF_STATE_BUCKET)
 security: ## Blocking checks: secrets (gitleaks), IaC (Checkov, Trivy), Dockerfiles, workflows
 	gitleaks git --redact --exit-code 1 .
 	checkov --config-file .checkov.yaml
-	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --exit-code 1 .
+	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --skip-dirs .venv --exit-code 1 .
 	hadolint apps/*/Dockerfile
 	actionlint
 	zizmor --min-severity medium .github/workflows
@@ -126,11 +126,38 @@ helm-lint: ## Helm lint, kubeconform validation, kube-linter
 diagrams: ## Render docs/diagrams/*.py to PNG (needs uv & graphviz)
 	@for d in docs/diagrams/*.py; do echo "== $$d"; uv run --quiet --no-project --with diagrams python $$d; done
 
-# AWS setup
+# Ansible - AWS setup & live checks
+
+export ANSIBLE_CONFIG := $(CURDIR)/ansible/ansible.cfg
+VENV := .venv
+
+# Rebuilt ONLY when pins change
+$(VENV)/.installed: ansible/requirements.txt ansible/requirements.yml
+	python3 -m venv $(VENV)
+	$(VENV)/bin/pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
+	$(VENV)/bin/ansible-galaxy collection install -r ansible/requirements.yml
+	touch $@
+
+.PHONY: ansible-install
+ansible-install: $(VENV)/.installed ## Python venv & collections for Ansible (pinned, hashed)
+
+.PHONY: ansible-lint
+ansible-lint: $(VENV)/.installed ## ansible-lint (production profile) & syntax check
+	ansible-lint ansible/
+	@for p in ansible/bootstrap.yml ansible/smoke.yml; do $(VENV)/bin/ansible-playbook --syntax-check $$p; done
 
 .PHONY: bootstrap
-bootstrap: ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com
-	@ALERT_EMAIL="$(ALERT_EMAIL)" ./scripts/bootstrap.sh
+bootstrap: $(VENV)/.installed ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com
+	@ALERT_EMAIL="$(ALERT_EMAIL)" $(VENV)/bin/ansible-playbook ansible/bootstrap.yml
+
+.PHONY: bootstrap-check
+bootstrap-check: $(VENV)/.installed ## Bootstrap dry run: plan ONLY, changes nothing
+	@ALERT_EMAIL="$(ALERT_EMAIL)" $(VENV)/bin/ansible-playbook ansible/bootstrap.yml --check
+
+.PHONY: smoke
+smoke: $(VENV)/.installed ## Live checks: site, ArgoCD, lockdown (AWS credentials, TF_STATE_BUCKET)
+	@[ -n "$${TF_STATE_BUCKET:-}" ] || { echo "Set TF_STATE_BUCKET (bucket from make bootstrap)"; exit 1; }
+	$(VENV)/bin/ansible-playbook ansible/smoke.yml
 
 # Release
 

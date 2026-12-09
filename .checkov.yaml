@@ -13,6 +13,7 @@ quiet: true
 
 skip-path:
   - apps/.*/node_modules
+  - \.venv # Ansible venv & collections - third-party code
 
 skip-check:
   # Cost (ADR-0005)
