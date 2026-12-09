@@ -1,4 +1,4 @@
-# Trivy accepted findings - same decisions as .checkov.yaml (ADR-0005, ADR-0006)
+# Trivy accepted findings - same decisions as checkov.yaml (ADR-0005, ADR-0006)
 
 misconfigurations:
   - id: AWS-0040

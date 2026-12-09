@@ -9,7 +9,7 @@ web:
 
 infrastructure:
   - changed-files:
-      - any-glob-to-any-file: [terraform/**, .tflint.hcl]
+      - any-glob-to-any-file: [terraform/**, .config/tflint.hcl]
 
 kubernetes:
   - changed-files:

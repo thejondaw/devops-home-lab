@@ -62,8 +62,8 @@ tf-fmt: ## Format Terraform & Terragrunt code
 
 .PHONY: tf-lint
 tf-lint: ## TFLint
-	tflint --init --config $(CURDIR)/.tflint.hcl
-	tflint --recursive --config $(CURDIR)/.tflint.hcl --chdir terraform
+	tflint --init --config $(CURDIR)/.config/tflint.hcl
+	tflint --recursive --config $(CURDIR)/.config/tflint.hcl --chdir terraform
 
 .PHONY: tf-test
 tf-test: ## Validate & test modules (mocked providers, no AWS access needed)
@@ -95,9 +95,9 @@ plan: ## Plan ALL prod layers (AWS credentials, TF_STATE_BUCKET)
 .PHONY: security
 security: ## Blocking checks: secrets (gitleaks), IaC (Checkov, Trivy), Dockerfiles, workflows
 	gitleaks git --redact --exit-code 1 .
-	checkov --config-file .checkov.yaml
-	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --skip-dirs .venv --skip-dirs '**/.terraform' --skip-dirs '**/.terragrunt-cache' --exit-code 1 . # Local downloads - NOT ours
-	hadolint apps/*/Dockerfile
+	checkov --config-file .config/checkov.yaml
+	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .config/trivyignore.yaml --skip-dirs .venv --skip-dirs '**/.terraform' --skip-dirs '**/.terragrunt-cache' --exit-code 1 . # Local downloads - NOT ours
+	hadolint --config .config/hadolint.yaml apps/*/Dockerfile
 	actionlint
 	zizmor --min-severity medium .github/workflows
 	shellcheck scripts/*.sh
@@ -118,7 +118,7 @@ helm-lint: ## Helm lint, kubeconform validation, kube-linter
 		helm template ci $$chart $$values | kubeconform -strict -summary \
 			-kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
-		[ "$$chart" = k8s/argocd/apps/ ] || helm template ci $$chart $$values | kube-linter lint --config .kube-linter.yaml -; \
+		[ "$$chart" = k8s/argocd/apps/ ] || helm template ci $$chart $$values | kube-linter lint --config .config/kube-linter.yaml -; \
 	done
 
 # Diagrams
