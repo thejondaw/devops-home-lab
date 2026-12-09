@@ -1,4 +1,4 @@
-# App pipeline: lint -> test -> build -> scan -> SBOM -> smoke -> publish -> attest
+# App pipeline: lint -> test -> build -> scan -> SBOM -> smoke -> publish -> sign -> attest
 # Tags: develop dev-<sha>, release/hotfix <version>-rc.<sha>, main <version> (promoted, NOT rebuilt). PRs NOT published
 name: App
 
@@ -144,7 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # Sigstore (attestations)
+      id-token: write # Sigstore (cosign signature, attestations)
       packages: write # Push to GitHub Container Registry
       attestations: write # Build provenance & SBOM attestations
       security-events: write # Trivy SARIF -> code scanning
@@ -152,6 +152,8 @@ jobs:
       APP: ${{ inputs.app }}
       PORT: ${{ inputs.port }}
       IMAGE: devops-home-lab/${{ inputs.app }}
+      # renovate: datasource=github-releases depName=sigstore/cosign
+      COSIGN_VERSION: 3.1.6
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -292,6 +294,20 @@ jobs:
           echo "repo=$repo" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "### \`$APP\` - published \`$repo:$TAG\` (\`$digest\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install cosign
+        if: steps.tag.outputs.tag != ''
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v${{ env.COSIGN_VERSION }}
+
+      # Keyless: identity = this workflow @ branch (Fulcio cert), logged in Rekor. Kyverno admits ONLY release/hotfix identity (ADR-0012)
+      # Classic .sig format - verified by Kyverno for years. Verify: cosign verify <image> --certificate-identity-regexp ... --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Sign image
+        if: steps.tag.outputs.tag != ''
+        env:
+          REF: ${{ steps.ghcr.outputs.repo }}@${{ steps.ghcr.outputs.digest }}
+        run: cosign sign --yes --new-bundle-format=false --use-signing-config=false "$REF"
 
       # Verify: gh attestation verify oci://<image> --repo <owner>/devops-home-lab
       - name: Attest build provenance

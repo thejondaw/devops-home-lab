@@ -36,8 +36,29 @@ variable "chart_versions" {
     reloader = optional(string, "2.2.21")
     # renovate: datasource=docker depName=public.ecr.aws/karpenter/karpenter
     karpenter = optional(string, "1.15.4")
+    # renovate: datasource=helm depName=kyverno registryUrl=https://kyverno.github.io/kyverno
+    kyverno = optional(string, "3.10.0")
   })
   default = {}
+}
+
+variable "image_signing" {
+  description = "Admission: app namespace runs ONLY these images, signed keyless by this CI workflow identity (ADR-0012)"
+  type = object({
+    namespace      = string
+    images         = string # Glob, e.g. ghcr.io/<owner>/<repo>/*
+    signer_subject = string # RE2 regexp on Fulcio certificate SAN (workflow ref)
+  })
+
+  validation {
+    condition     = endswith(var.image_signing.images, "/*") && !strcontains(trimsuffix(var.image_signing.images, "/*"), "*")
+    error_message = "images must be ONE repository prefix ending with /* - NOT a wildcard registry."
+  }
+
+  validation {
+    condition     = startswith(var.image_signing.signer_subject, "^https://github\\.com/") && endswith(var.image_signing.signer_subject, "$")
+    error_message = "signer_subject must be anchored (^...$) GitHub workflow identity."
+  }
 }
 
 variable "gitops" {

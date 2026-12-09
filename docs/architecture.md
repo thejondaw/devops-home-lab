@@ -24,7 +24,7 @@ network -> eks -> database, edge -> platform, monitoring
 | `eks` | EKS 1.36, 2 SPOT system nodes (managed group), add-ons: VPC CNI (NetworkPolicy), CoreDNS, kube-proxy, Pod Identity, metrics-server, EBS CSI, CloudWatch |
 | `database` | RDS, parameter group, SG, log groups |
 | `edge` | CloudFront (security headers), ALB, target group, SGs |
-| `platform` | ArgoCD, LB Controller, External Secrets, Reloader, Karpenter (IAM, SQS interruption queue, NodePool `apps` on Bottlerocket), root Application (subnet CIDRs for NetworkPolicy) |
+| `platform` | ArgoCD, LB Controller, External Secrets, Reloader, Kyverno & image policies, Karpenter (IAM, SQS interruption queue, NodePool `apps` on Bottlerocket), root Application (subnet CIDRs for NetworkPolicy) |
 | `monitoring` | 12 CloudWatch alarms -> SNS -> email |
 
 ## Kubernetes
@@ -49,7 +49,8 @@ network -> eks -> database, edge -> platform, monitoring
 | Account guardrails | S3 Block Public Access on account level - NO bucket can go public |
 | Secrets | RDS password by AWS -> External Secrets -> Secret. Reloader restarts on rotation |
 | Network | ALB ONLY from CloudFront, RDS ONLY from EKS, nodes & DB private. Pods: default-deny NetworkPolicy + allowlist |
-| Supply chain | Actions pinned by SHA, images by digest, provenance & SBOM, Renovate |
+| Supply chain | Actions pinned by SHA, images by digest, provenance & SBOM, cosign keyless signature, Renovate |
+| Admission | `app` namespace: images ONLY from our GHCR repo (ValidatingAdmissionPolicy) & signed by CI on `release/*` / `hotfix/*` (Kyverno) - [ADR-0012](adr/0012-signed-images-admission.md) |
 | Pipeline | [ADR-0006](adr/0006-security-scanning.md) |
 
 ## Observability

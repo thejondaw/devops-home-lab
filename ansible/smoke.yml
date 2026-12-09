@@ -127,6 +127,44 @@
             fail_msg: "App pods on non-Karpenter nodes: {{ pod_node_names | difference(karpenter_node_names) }}"
             quiet: true
 
+        # ===== Admission: ONLY our signed images (ADR-0012) ===== #
+
+        # Server-side dry run - admission runs, NOTHING stored. Pod passes PSS restricted - else PSS rejects first
+        - name: Foreign & unsigned images rejected
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig.path }}"
+            definition:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: "smoke-{{ item.name }}"
+                namespace: "{{ app_namespace }}"
+              spec:
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 10001
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: smoke
+                    image: "{{ item.image }}"
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      capabilities:
+                        drop: [ALL]
+          check_mode: true
+          register: admission
+          failed_when: admission is not failed or item.expect not in admission.msg | default('')
+          loop:
+            - name: foreign
+              image: public.ecr.aws/docker/library/busybox:1.37
+              expect: Images ONLY from # ValidatingAdmissionPolicy
+            - name: unsigned
+              image: "{{ (app_pods.resources | first).spec.containers[0].image | regex_replace(':[^:/]+$', '') }}:smoke-unsigned"
+              expect: signed-app-images # Kyverno
+          loop_control:
+            label: "{{ item.name }}"
+
         # ===== Public path: CloudFront -> ALB -> web -> api -> RDS ===== #
 
         - name: Site shows time from database
