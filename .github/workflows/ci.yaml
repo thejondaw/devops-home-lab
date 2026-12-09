@@ -59,7 +59,7 @@ jobs:
             echo "api=$(match '^apps/api/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "web=$(match '^apps/web/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "helm=$(match '^helm/|^k8s/|^\.github/workflows/(ci|_helm)\.yaml$')"
-            echo "terraform=$(match '^terraform/|^\.config/tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
+            echo "terraform=$(match '^terraform/|^scripts/check-dependency-outputs\.sh$|^\.config/tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
             echo "ansible=$(match '^ansible/|^\.config/ansible-lint\.yml$|^\.github/workflows/(ci|_ansible)\.yaml$')"
             # Scanners ONLY for changed scope. Secret scans ALWAYS run
             echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.config/(checkov|trivyignore)\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"

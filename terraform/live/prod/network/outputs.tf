@@ -17,3 +17,8 @@ output "nat_public_ip" {
   description = "Static egress IP of private subnets"
   value       = module.network.nat_public_ip
 }
+
+output "subnet_cidrs" {
+  description = "Subnet CIDRs per tier: public, app, database - NetworkPolicy ipBlocks (platform)"
+  value       = module.network.subnet_cidrs
+}
