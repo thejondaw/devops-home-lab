@@ -79,6 +79,21 @@
           register: hpas
           failed_when: hpas.resources | map(attribute='metadata.name') | sort != ['api', 'web']
 
+        # Default-deny + allowlist (ADR-0011). Traffic itself proven by site check below
+        - name: NetworkPolicies default-deny & allowlist
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: networking.k8s.io/v1
+            kind: NetworkPolicy
+            namespace: "{{ app_namespace }}"
+          register: netpols
+          vars:
+            deny: "{{ netpols.resources | selectattr('metadata.name', '==', 'default-deny') | list }}"
+          failed_when: >-
+            netpols.resources | map(attribute='metadata.name') | sort != ['api', 'default-deny', 'web']
+            or deny[0].spec.podSelector != {}
+            or deny[0].spec.policyTypes | sort != ['Egress', 'Ingress']
+
         # Apps pinned to Karpenter NodePool - managed nodes = system ONLY
         - name: Karpenter nodes
           kubernetes.core.k8s_info:
@@ -86,6 +101,12 @@
             kind: Node
             label_selectors: [karpenter.sh/nodepool=apps]
           register: karpenter_nodes
+
+        - name: Karpenter nodes run Bottlerocket
+          ansible.builtin.assert:
+            that: karpenter_nodes.resources | map(attribute='status.nodeInfo.osImage') | reject('match', 'Bottlerocket') | list | length == 0
+            fail_msg: "Non-Bottlerocket Karpenter nodes: {{ karpenter_nodes.resources | map(attribute='status.nodeInfo.osImage') | unique }}"
+            quiet: true
 
         - name: App pods
           kubernetes.core.k8s_info:

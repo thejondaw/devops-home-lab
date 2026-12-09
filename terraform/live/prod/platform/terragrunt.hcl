@@ -7,8 +7,9 @@ dependency "network" {
   config_path = "../network"
 
   mock_outputs = {
-    vpc_id     = "vpc-mock"
-    subnet_ids = { app = ["subnet-mock1", "subnet-mock2"] }
+    vpc_id       = "vpc-mock"
+    subnet_ids   = { app = ["subnet-mock1", "subnet-mock2"] }
+    subnet_cidrs = { public = ["10.0.0.0/24"], database = ["10.0.20.0/24"] }
   }
   mock_outputs_allowed_terraform_commands = include.root.locals.mock_commands
 }
@@ -53,6 +54,8 @@ inputs = {
 
   # Karpenter nodes - same subnets & SG as managed nodes
   app_subnet_ids            = dependency.network.outputs.subnet_ids.app
+  public_subnet_cidrs       = dependency.network.outputs.subnet_cidrs.public
+  database_subnet_cidrs     = dependency.network.outputs.subnet_cidrs.database
   cluster_security_group_id = dependency.eks.outputs.cluster_security_group_id
 
   cluster = {

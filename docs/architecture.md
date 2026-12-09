@@ -24,7 +24,7 @@ network -> eks -> database, edge -> platform, monitoring
 | `eks` | EKS 1.36, 2 SPOT system nodes (managed group), add-ons: VPC CNI (NetworkPolicy), CoreDNS, kube-proxy, Pod Identity, metrics-server, EBS CSI, CloudWatch |
 | `database` | RDS, parameter group, SG, log groups |
 | `edge` | CloudFront (security headers), ALB, target group, SGs |
-| `platform` | ArgoCD, LB Controller, External Secrets, Reloader, Karpenter (IAM, SQS interruption queue, NodePool `apps`), root Application |
+| `platform` | ArgoCD, LB Controller, External Secrets, Reloader, Karpenter (IAM, SQS interruption queue, NodePool `apps` on Bottlerocket), root Application (subnet CIDRs for NetworkPolicy) |
 | `monitoring` | 12 CloudWatch alarms -> SNS -> email |
 
 ## Kubernetes
@@ -35,7 +35,9 @@ network -> eks -> database, edge -> platform, monitoring
 - App pods ONLY on Karpenter spot nodes (`nodeSelector` from root app). Managed nodes = system: ArgoCD, controllers, Karpenter itself
 - Karpenter: NodePool `apps` (t/c/m, 2-4 vCPU, spot, max 8 vCPU total), consolidation after 1m, SQS interruption queue - drains node BEFORE spot reclaim
 - Destroy: `ansible/pre-destroy.yml` deletes NodePools & waits for instances - NOT in Terraform state
-- PSS `restricted`, NetworkPolicy (ONLY `web` -> `api`), UID 10001, read-only FS, NO capabilities, NO ServiceAccount token
+- PSS `restricted`, UID 10001, read-only FS, NO capabilities, NO ServiceAccount token
+- NetworkPolicy: namespace default-deny (in & out), allow ONLY ALB (public subnets) -> web -> api -> RDS (database subnets :5432) & DNS ([ADR-0011](adr/0011-cluster-hardening.md))
+- Karpenter nodes: Bottlerocket - read-only OS, NO shell/SSH, SELinux enforcing
 
 ## Security
 
@@ -46,7 +48,7 @@ network -> eks -> database, edge -> platform, monitoring
 | Account audit | Prowler CIS 7.0 weekly - report artifact & summary |
 | Account guardrails | S3 Block Public Access on account level - NO bucket can go public |
 | Secrets | RDS password by AWS -> External Secrets -> Secret. Reloader restarts on rotation |
-| Network | ALB ONLY from CloudFront, RDS ONLY from EKS, nodes & DB private |
+| Network | ALB ONLY from CloudFront, RDS ONLY from EKS, nodes & DB private. Pods: default-deny NetworkPolicy + allowlist |
 | Supply chain | Actions pinned by SHA, images by digest, provenance & SBOM, Renovate |
 | Pipeline | [ADR-0006](adr/0006-security-scanning.md) |
 

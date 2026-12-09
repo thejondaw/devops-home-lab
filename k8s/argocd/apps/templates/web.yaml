@@ -24,5 +24,8 @@ spec:
         {{- end }}
         targetGroupBinding:
           targetGroupARN: {{ .Values.web.targetGroupArn | quote }}
+        networkPolicy:
+          albCidrs:
+            {{- toYaml .Values.networkPolicy.albCidrs | nindent 12 }}
   {{- include "apps.destination" . | nindent 2 }}
   {{- include "apps.syncPolicy" . | nindent 2 }}

@@ -59,8 +59,10 @@ externalSecret:
   storeName: aws-secrets-manager
   refreshInterval: 1h
 
-# ONLY web pods reach api
+# Namespace default-deny (in & out) + allowlist: web -> api, api -> DNS & database
 networkPolicy:
   enabled: true
+  defaultDeny: true # Whole namespace - api syncs FIRST (wave 0)
   allowFrom:
     app.kubernetes.io/name: web
+  databaseCidrs: [] # Set by ArgoCD root app. Empty = NO database egress

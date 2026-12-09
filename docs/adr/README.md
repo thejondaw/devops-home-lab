@@ -14,5 +14,6 @@ Short documents that capture an important decision: context, the decision itself
 | [0008](0008-ansible-for-bootstrap-and-smoke-tests.md) | Ansible for bootstrap & smoke tests | Accepted |
 | [0009](0009-autoscaling-karpenter-and-hpa.md) | Autoscaling: Karpenter & HPA | Accepted |
 | [0010](0010-ci-roles-by-oidc-subject.md) | CI roles by OIDC subject | Accepted |
+| [0011](0011-cluster-hardening.md) | Cluster hardening: NetworkPolicy & Bottlerocket | Accepted |
 
 New ADR: copy [template.md](template.md), next number, PR title `docs(adr): ...`.
