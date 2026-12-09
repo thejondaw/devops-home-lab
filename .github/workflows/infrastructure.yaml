@@ -1,4 +1,4 @@
-# Infrastructure: plan | apply | destroy layers in order. Manual ONLY, prod needs approval
+# Infrastructure: plan | apply | destroy ALL layers - Terragrunt orders them by dependencies. Manual ONLY, prod needs approval
 # Nightly destroy - forgotten cluster doesn't cost for a month. Off: variable NIGHTLY_DESTROY=false
 # "global" layer NOT here - make bootstrap (CI role lives there)
 name: Infrastructure
@@ -29,12 +29,15 @@ permissions:
 env:
   # renovate: datasource=github-releases depName=hashicorp/terraform
   TF_VERSION: 1.15.3
+  # renovate: datasource=github-releases depName=gruntwork-io/terragrunt
+  TG_VERSION: 1.2.4
+  TG_NON_INTERACTIVE: "true"
+  TG_PROVIDER_CACHE: "true" # ONE provider download for ALL layers
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
   # Repo variables - account ID NOT in Git
   TF_VAR_admin_principal_arns: ${{ vars.ADMIN_PRINCIPAL_ARNS || '[]' }}
-  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-  TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }} # root.hcl
 
 jobs:
   terraform:
@@ -66,19 +69,30 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
+      - name: Setup Terragrunt
+        uses: ./.github/actions/install-tool
+        with:
+          binary: terragrunt
+          url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/terragrunt_linux_amd64
+          checksums-url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/SHA256SUMS
+
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
 
-      - name: Terraform ${{ inputs.action }}
-        run: scripts/terraform-layers.sh "$ACTION" "$ENVIRONMENT"
+      # Plan on empty env: next layers use mock_outputs (terragrunt.hcl)
+      - name: Terragrunt ${{ inputs.action }}
+        run: |
+          args=()
+          [ "$ACTION" = plan ] && args=(-lock=false)
+          terragrunt run --all --working-dir "terraform/live/$ENVIRONMENT" -- "$ACTION" "${args[@]}"
 
       - name: Access summary
         if: inputs.action == 'apply'
         run: |
-          out() { terraform -chdir="terraform/live/$ENVIRONMENT/$1" output -raw "$2"; }
+          out() { terragrunt output --working-dir "terraform/live/$ENVIRONMENT/$1" -raw "$2"; }
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Environment $ENVIRONMENT is up
 
@@ -115,8 +129,9 @@ jobs:
       - name: Check if environment is up
         id: check
         run: |
-          if aws ec2 describe-vpcs --filters "Name=tag:Project,Values=devops-home-lab" "Name=tag:Environment,Values=$ENVIRONMENT" \
-               --query 'length(Vpcs)' --output text | grep -qv '^0$'; then
+          vpcs=$(aws ec2 describe-vpcs --filters "Name=tag:Project,Values=devops-home-lab" "Name=tag:Environment,Values=$ENVIRONMENT" \
+                   --query 'length(Vpcs)' --output text)
+          if [ "$vpcs" != 0 ]; then
             echo "up=true" >> "$GITHUB_OUTPUT"
           else
             echo "$ENVIRONMENT is down - nothing to destroy"
@@ -135,6 +150,14 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
-      - name: Terraform destroy
+      - name: Setup Terragrunt
         if: steps.check.outputs.up == 'true'
-        run: scripts/terraform-layers.sh destroy "$ENVIRONMENT"
+        uses: ./.github/actions/install-tool
+        with:
+          binary: terragrunt
+          url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/terragrunt_linux_amd64
+          checksums-url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/SHA256SUMS
+
+      - name: Terragrunt destroy
+        if: steps.check.outputs.up == 'true'
+        run: terragrunt run --all --working-dir "terraform/live/$ENVIRONMENT" -- destroy

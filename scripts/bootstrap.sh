@@ -4,12 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REGION=us-east-2 # Same as every backend.tf
+REGION=us-east-2 # Same as terraform/live/root.hcl
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 fail() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
-for tool in aws terraform gh; do
+for tool in aws terraform terragrunt gh; do
   command -v "$tool" > /dev/null || fail "No $tool"
 done
 gh auth status > /dev/null 2>&1 || fail "No GitHub login - gh auth login"
@@ -52,12 +52,11 @@ fi
 [[ -z "$ALERT_EMAIL" ]] && echo "No ALERT_EMAIL - NO email alerts"
 
 step "Global layer - review plan, type yes"
-export TF_VAR_state_bucket="$bucket"
+export TF_STATE_BUCKET="$bucket" # root.hcl
 export TF_VAR_github_oidc_subject_prefix="$oidc_prefix"
 export TF_VAR_alert_email="$ALERT_EMAIL"
-terraform -chdir=terraform/live/global init -input=false -reconfigure -backend-config="bucket=$bucket" > /dev/null
-terraform -chdir=terraform/live/global apply
-role=$(terraform -chdir=terraform/live/global output -raw github_actions_role_arn)
+terragrunt apply --working-dir terraform/live/global
+role=$(terragrunt output --working-dir terraform/live/global -raw github_actions_role_arn)
 
 step "GitHub repository variables"
 gh variable set AWS_ROLE_ARN --repo "$repo" --body "$role"

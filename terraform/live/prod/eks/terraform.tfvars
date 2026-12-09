@@ -1,7 +1,3 @@
-region = "us-east-2"
-
-environment = "prod"
-
 eks_configuration = {
   version        = "1.36"
   min_size       = 2

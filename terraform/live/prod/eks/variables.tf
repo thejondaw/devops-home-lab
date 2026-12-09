@@ -13,10 +13,6 @@ variable "environment" {
   }
 }
 
-variable "state_bucket" {
-  description = "S3 bucket with terraform state of other components"
-  type        = string
-}
 
 variable "eks_configuration" {
   description = "EKS cluster & node group configuration"
@@ -34,4 +30,16 @@ variable "admin_principal_arns" {
   description = "IAM users/roles with cluster-admin access (GitHub Actions role is added automatically)"
   type        = list(string)
   default     = []
+}
+
+# From dependencies (terragrunt.hcl)
+
+variable "github_actions_role_arn" {
+  description = "CI role - always cluster admin (global)"
+  type        = string
+}
+
+variable "subnet_ids" {
+  description = "Private app subnets for control plane ENIs & nodes (network)"
+  type        = list(string)
 }

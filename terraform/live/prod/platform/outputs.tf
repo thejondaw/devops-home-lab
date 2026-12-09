@@ -1,6 +1,6 @@
 output "url" {
   description = "Public HTTPS URL of the application"
-  value       = local.edge.url
+  value       = var.app_url
 }
 
 output "argocd_access" {

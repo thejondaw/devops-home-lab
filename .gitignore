@@ -25,6 +25,10 @@ override.tf.json
 terraform.rc
 terraform/modules/**/.terraform.lock.hcl
 
+# Terragrunt - generated from terraform/live/root.hcl
+terraform/live/**/*_generated.tf
+.terragrunt-cache/
+
 # Helm
 helm/charts/*/charts/
 *.tgz

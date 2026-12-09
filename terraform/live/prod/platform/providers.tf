@@ -1,37 +1,25 @@
-provider "aws" {
-  region = var.region
-
-  default_tags {
-    tags = {
-      Project     = "devops-home-lab"
-      Environment = var.environment
-      Component   = "platform"
-      ManagedBy   = "terraform"
-    }
-  }
-}
-
+# AWS provider - root.hcl. Cluster access - eks outputs via terragrunt.hcl
 provider "helm" {
   kubernetes = {
-    host                   = local.eks.cluster_endpoint
-    cluster_ca_certificate = base64decode(local.eks.cluster_certificate_authority_data)
+    host                   = var.cluster.endpoint
+    cluster_ca_certificate = base64decode(var.cluster.certificate_authority)
 
     exec = {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "aws"
-      args        = ["eks", "get-token", "--cluster-name", local.eks.cluster_name, "--region", var.region]
+      args        = ["eks", "get-token", "--cluster-name", var.cluster.name, "--region", var.region]
     }
   }
 }
 
 provider "kubectl" {
-  host                   = local.eks.cluster_endpoint
-  cluster_ca_certificate = base64decode(local.eks.cluster_certificate_authority_data)
+  host                   = var.cluster.endpoint
+  cluster_ca_certificate = base64decode(var.cluster.certificate_authority)
   load_config_file       = false
 
   exec {
     api_version = "client.authentication.k8s.io/v1beta1"
     command     = "aws"
-    args        = ["eks", "get-token", "--cluster-name", local.eks.cluster_name, "--region", var.region]
+    args        = ["eks", "get-token", "--cluster-name", var.cluster.name, "--region", var.region]
   }
 }

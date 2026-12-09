@@ -4,7 +4,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/thejondaw/devops-home-lab/badge)](https://scorecard.dev/viewer/?uri=github.com/thejondaw/devops-home-lab)
 [![Release](https://img.shields.io/github/v/release/thejondaw/devops-home-lab?sort=semver)](https://github.com/thejondaw/devops-home-lab/releases)
 
-Three-tier Node.js app on AWS EKS: Terraform, ArgoCD, Helm, GitHub Actions with DevSecOps.
+Three-tier Node.js app on AWS EKS: Terraform & Terragrunt, ArgoCD, Helm, GitHub Actions with DevSecOps.
 Apps are intentionally bad ([ADR-0002](docs/adr/0002-applications-kept-as-delivered.md)) - platform reports problems, NEVER fixes them.
 
 ## Start
@@ -34,7 +34,7 @@ make up
 
 ~$0.20/hour running, $0 destroyed.
 
-1. Install `aws`, `terraform`, `gh`.
+1. Install `aws`, `terraform`, `terragrunt`, `gh`.
 
    Ubuntu / Debian:
 
@@ -44,12 +44,13 @@ make up
    curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
    echo "deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
    sudo apt update && sudo apt install -y terraform
+   curl -sSfL https://github.com/gruntwork-io/terragrunt/releases/download/v1.2.4/terragrunt_linux_amd64 -o terragrunt && sudo install -m 755 terragrunt /usr/local/bin/
    ```
 
    macOS:
 
    ```shell
-   brew install awscli gh hashicorp/tap/terraform
+   brew install awscli gh hashicorp/tap/terraform terragrunt
    ```
 
 2. AWS Console -> IAM -> Users -> Create user -> policy `AdministratorAccess` -> Security credentials -> Create access key (CLI).
@@ -77,6 +78,7 @@ make up
 | `make up` / `down` | Local stack start / stop & delete database |
 | `make e2e` | Local stack + check web -> api -> database |
 | `make check` | ALL checks CI runs |
+| `make plan` | Plan ALL prod layers (needs AWS & `TF_STATE_BUCKET`) |
 | `make security` | Blocking scans: secrets, IaC, Dockerfiles, workflows |
 | `make sast` | App code report (Semgrep, npm audit) |
 | `make bootstrap ALERT_EMAIL=` | One-time AWS setup |
@@ -101,10 +103,10 @@ apps/               api & web - kept as delivered
 helm/charts/        App charts
 k8s/argocd/         App of apps & AppProject
 terraform/modules/  Tested modules
-terraform/live/     global + prod/<layer>
+terraform/live/     Terragrunt: root.hcl + global + prod/<layer>
 .github/workflows/  CI, release, infrastructure
 .github/actions/    Shared tool installer
-scripts/            Bootstrap, version bump, layers
+scripts/            Bootstrap, version bump
 docs/               Architecture, ADRs, diagrams
 ```
 
@@ -112,7 +114,8 @@ docs/               Architecture, ADRs, diagrams
 
 | Tool | Role | Driven by |
 | --- | --- | --- |
-| Terraform | AWS: VPC, EKS, RDS, CloudFront, alarms | Infrastructure workflow |
+| Terraform | AWS: VPC, EKS, RDS, CloudFront, alarms | Terragrunt |
+| Terragrunt | Layer order, outputs between layers, backend & provider ONCE | Infrastructure workflow |
 | ArgoCD | Deploys charts from `main` | Terraform (platform layer) |
 | Helm | App packaging | ArgoCD |
 | External Secrets | RDS password -> Kubernetes Secret | ArgoCD |

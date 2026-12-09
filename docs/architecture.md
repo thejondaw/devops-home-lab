@@ -10,7 +10,12 @@ User -> CloudFront (HTTPS) -> ALB (ONLY CloudFront prefix list + secret header) 
 
 ## Terraform layers
 
-Modules in `terraform/modules/`, roots in `terraform/live/<env>/<layer>`. Own S3 state per layer, reads previous layers' outputs.
+Modules in `terraform/modules/`, roots in `terraform/live/<env>/<layer>`. Own S3 state per layer. Terragrunt ([ADR-0007](adr/0007-terragrunt-for-live-layers.md)): `root.hcl` generates backend & AWS provider, `dependency` blocks pass outputs, `run --all` applies in graph order (destroy reversed).
+
+```
+global -> eks, monitoring
+network -> eks -> database, edge -> platform, monitoring
+```
 
 | Layer | Resources |
 | --- | --- |
@@ -63,5 +68,5 @@ Modules in `terraform/modules/`, roots in `terraform/live/<env>/<layer>`. Own S3
 
 `make bootstrap` ONCE ([scripts/bootstrap.sh](../scripts/bootstrap.sh)), then Infrastructure workflow.
 
-- State bucket `devops-home-lab-tfstate-<account-id>` via `terraform init -backend-config` - NO account data in Git
+- State bucket `devops-home-lab-tfstate-<account-id>` from `TF_STATE_BUCKET` (`terraform/live/root.hcl`) - NO account data in Git
 - Repo variables: `AWS_ROLE_ARN` (CI role), `TF_STATE_BUCKET`, `ADMIN_PRINCIPAL_ARNS` (kubectl access)

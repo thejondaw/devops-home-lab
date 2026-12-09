@@ -1,8 +1,3 @@
-variable "region" {
-  description = "AWS Region"
-  type        = string
-}
-
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -13,10 +8,6 @@ variable "environment" {
   }
 }
 
-variable "state_bucket" {
-  description = "S3 bucket with terraform state of other components"
-  type        = string
-}
 
 variable "target" {
   description = "Application behind ALB: pod port & health check path"
@@ -33,4 +24,21 @@ variable "cloudfront_configuration" {
     static_paths = optional(list(string), [])
   })
   default = {}
+}
+
+# From dependencies (terragrunt.hcl)
+
+variable "vpc_id" {
+  description = "VPC ID (network)"
+  type        = string
+}
+
+variable "public_subnet_ids" {
+  description = "Public subnets for ALB (network)"
+  type        = list(string)
+}
+
+variable "cluster_security_group_id" {
+  description = "EKS cluster security group - ALB targets (eks)"
+  type        = string
 }
