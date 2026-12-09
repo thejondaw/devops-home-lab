@@ -12,5 +12,6 @@ Short documents that capture an important decision: context, the decision itself
 | [0006](0006-security-scanning.md) | Security scanning & accepted risks | Accepted |
 | [0007](0007-terragrunt-for-live-layers.md) | Terragrunt for live layers | Accepted |
 | [0008](0008-ansible-for-bootstrap-and-smoke-tests.md) | Ansible for bootstrap & smoke tests | Accepted |
+| [0009](0009-autoscaling-karpenter-and-hpa.md) | Autoscaling: Karpenter & HPA | Accepted |
 
 New ADR: copy [template.md](template.md), next number, PR title `docs(adr): ...`.

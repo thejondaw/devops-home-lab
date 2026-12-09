@@ -21,17 +21,20 @@ network -> eks -> database, edge -> platform, monitoring
 | --- | --- |
 | `global` | GitHub OIDC role, SNS alerts, budget. NEVER destroyed, $0 |
 | `network` | VPC, public / app / database subnets in 2 AZs, fck-nat, default SG deny-all |
-| `eks` | EKS 1.36, SPOT nodes, add-ons: VPC CNI (NetworkPolicy), CoreDNS, kube-proxy, Pod Identity, metrics-server, EBS CSI, CloudWatch |
+| `eks` | EKS 1.36, 2 SPOT system nodes (managed group), add-ons: VPC CNI (NetworkPolicy), CoreDNS, kube-proxy, Pod Identity, metrics-server, EBS CSI, CloudWatch |
 | `database` | RDS, parameter group, SG, log groups |
 | `edge` | CloudFront (security headers), ALB, target group, SGs |
-| `platform` | ArgoCD, LB Controller, External Secrets, Reloader, root Application |
+| `platform` | ArgoCD, LB Controller, External Secrets, Reloader, Karpenter (IAM, SQS interruption queue, NodePool `apps`), root Application |
 | `monitoring` | 12 CloudWatch alarms -> SNS -> email |
 
 ## Kubernetes
 
 - Terraform installs ArgoCD + root app (`k8s/argocd/apps/`). Registry, DB endpoint, secret & target group ARNs come from Terraform - NO IDs in Git
 - `api` syncs BEFORE `web` (sync waves). Auto-sync, prune, self-heal. AppProject limits repo, namespace, kinds
-- 2 replicas per app across AZs & nodes + PDB - SPOT interruption doesn't drop site
+- HPA 2-6 replicas per app (CPU 70%) across AZs & nodes + PDB - SPOT interruption doesn't drop site
+- App pods ONLY on Karpenter spot nodes (`nodeSelector` from root app). Managed nodes = system: ArgoCD, controllers, Karpenter itself
+- Karpenter: NodePool `apps` (t/c/m, 2-4 vCPU, spot, max 8 vCPU total), consolidation after 1m, SQS interruption queue - drains node BEFORE spot reclaim
+- Destroy: `ansible/pre-destroy.yml` deletes NodePools & waits for instances - NOT in Terraform state
 - PSS `restricted`, NetworkPolicy (ONLY `web` -> `api`), UID 10001, read-only FS, NO capabilities, NO ServiceAccount token
 
 ## Security
@@ -52,12 +55,14 @@ network -> eks -> database, edge -> platform, monitoring
 
 ## Cost
 
-~150 USD/month if left running. Ephemeral: on demand, destroyed nightly ([ADR-0005](adr/0005-cost-optimized-single-environment.md)).
+~160 USD/month if left running. Ephemeral: on demand, destroyed nightly ([ADR-0005](adr/0005-cost-optimized-single-environment.md)).
 
 | Component | Choice | ~ USD/month |
 | --- | --- | --- |
 | EKS control plane | - | 73 |
-| Nodes | 2 x t3.medium SPOT | 20 |
+| Nodes - system | 2 x t3.medium SPOT (managed group) | 20 |
+| Nodes - apps | 1-2 x t3a/t3.medium SPOT via Karpenter, max 8 vCPU | 8-20 (burst up to ~40) |
+| Karpenter queue & events | SQS (~130k requests, free tier), EventBridge AWS events | 0 |
 | NAT | fck-nat t4g.nano (vs ~$33 NAT Gateway) | 7 |
 | ALB | 1 | 23 |
 | HTTPS | CloudFront default certificate - NO domain | 0 |

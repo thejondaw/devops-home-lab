@@ -30,3 +30,8 @@ misconfigurations:
     statement: VPC flow logs - CloudWatch ingestion cost (ADR-0005)
   - id: KSV-0125
     statement: Image registry (GHCR) is set by ArgoCD from Terraform variables - chart default is a placeholder
+  - id: AWS-0089
+    statement: State bucket access logs - needs 2nd bucket; versioning + CloudTrail already show who changed state (ADR-0005)
+  - id: AWS-0342
+    paths: ["**/modules/karpenter/**"]
+    statement: Karpenter controller passes ONLY its node role, ONLY to EC2 (iam:PassedToService) - needed to launch nodes (ADR-0009)

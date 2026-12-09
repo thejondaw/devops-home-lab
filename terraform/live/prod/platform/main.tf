@@ -8,6 +8,11 @@ module "platform" {
   cluster_name = var.cluster.name
   vpc_id       = var.vpc_id
 
+  karpenter = merge(var.karpenter, {
+    subnet_ids        = var.app_subnet_ids
+    security_group_id = var.cluster_security_group_id
+  })
+
   # RDS master secret + ALL "<environment>/*" secrets
   secrets_manager_arns = [
     var.database.secret_arn,

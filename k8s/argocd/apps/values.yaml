@@ -15,6 +15,9 @@ images:
 web:
   targetGroupArn: ""
 
+# Karpenter NodePool for app pods
+nodeSelector: {}
+
 database:
   host: ""
   port: 5432

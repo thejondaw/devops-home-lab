@@ -19,6 +19,15 @@ variable "image_registry" {
   type        = string
 }
 
+variable "karpenter" {
+  description = "Karpenter overrides - null = module default (modules/platform)"
+  type = object({
+    ami_alias = optional(string)
+    cpu_limit = optional(number)
+  })
+  default = {}
+}
+
 variable "gitops" {
   description = "Git repository with ArgoCD App of Apps chart"
   type = object({
@@ -32,6 +41,16 @@ variable "gitops" {
 
 variable "vpc_id" {
   description = "VPC ID (network)"
+  type        = string
+}
+
+variable "app_subnet_ids" {
+  description = "Private app subnets - Karpenter nodes (network)"
+  type        = list(string)
+}
+
+variable "cluster_security_group_id" {
+  description = "EKS cluster security group - Karpenter nodes (eks)"
   type        = string
 }
 
