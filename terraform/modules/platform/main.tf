@@ -361,6 +361,13 @@ resource "helm_release" "falco" {
       json_output: true
       json_include_output_property: true
       priority: notice # Default debug - noise & log cost
+    # Controllers talk to API BY DESIGN - otherwise alarm fires nonstop. app namespace stays watched
+    customRules:
+      system-namespaces.yaml: |-
+        - macro: user_known_contact_k8s_api_server_activities
+          condition: k8s.ns.name in (kube-system, argocd, kyverno, external-secrets, amazon-cloudwatch, falco)
+          override:
+            condition: replace
     falcoctl:
       artifact:
         follow:
