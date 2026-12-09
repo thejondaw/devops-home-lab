@@ -1,0 +1,4 @@
+# Source for requirements.txt: uv pip compile --generate-hashes --python-version 3.13 requirements.in -o requirements.txt
+ansible-core==2.22.1
+boto3==1.44.21
+kubernetes==37.0.3

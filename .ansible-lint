@@ -1,0 +1,8 @@
+# ONLY ansible/ - other YAML (workflows, Helm templates) has own linters
+profile: production
+exclude_paths:
+  - .venv/
+  - apps/
+  - helm/
+  - k8s/
+  - .github/

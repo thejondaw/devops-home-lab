@@ -1,0 +1,41 @@
+# Ansible: lint (production profile) & syntax. NO cloud access
+name: Ansible
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # renovate: datasource=pypi depName=ansible-lint
+  ANSIBLE_LINT_VERSION: 26.11.1
+  ANSIBLE_CONFIG: ${{ github.workspace }}/ansible/ansible.cfg
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13" # ansible-core 2.22 needs >= 3.13
+
+      - name: Install Ansible & collections
+        run: |
+          pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
+          ansible-galaxy collection install -r ansible/requirements.yml
+          pip install --quiet --disable-pip-version-check "ansible-lint==$ANSIBLE_LINT_VERSION" # Same Python as ansible-core
+
+      - name: Lint
+        run: ansible-lint ansible/
+
+      - name: Syntax check
+        run: |
+          for p in ansible/bootstrap.yml ansible/smoke.yml; do ansible-playbook --syntax-check "$p"; done

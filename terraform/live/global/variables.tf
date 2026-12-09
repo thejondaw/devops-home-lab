@@ -12,6 +12,7 @@ variable "alert_email" {
   description = "Email for CloudWatch alarms & budget alerts (empty = no email subscription & no budget)"
   type        = string
   default     = ""
+  sensitive   = true # Personal - masked in plan & CI logs
 }
 
 variable "budget_limit" {

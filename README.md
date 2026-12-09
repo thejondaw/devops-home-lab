@@ -4,7 +4,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/thejondaw/devops-home-lab/badge)](https://scorecard.dev/viewer/?uri=github.com/thejondaw/devops-home-lab)
 [![Release](https://img.shields.io/github/v/release/thejondaw/devops-home-lab?sort=semver)](https://github.com/thejondaw/devops-home-lab/releases)
 
-Three-tier Node.js app on AWS EKS: Terraform & Terragrunt, ArgoCD, Helm, GitHub Actions with DevSecOps.
+Three-tier Node.js app on AWS EKS: Terraform & Terragrunt, Ansible, ArgoCD, Helm, GitHub Actions with DevSecOps.
 Apps are intentionally bad ([ADR-0002](docs/adr/0002-applications-kept-as-delivered.md)) - platform reports problems, NEVER fixes them.
 
 ## Start
@@ -34,7 +34,7 @@ make up
 
 ~$0.20/hour running, $0 destroyed.
 
-1. Install `aws`, `terraform`, `terragrunt`, `gh`.
+1. Install `aws`, `terraform`, `terragrunt`, `gh`, Python 3.13 (Ansible - `make` installs it into `.venv`).
 
    Ubuntu / Debian:
 
@@ -59,6 +59,7 @@ make up
    ```shell
    aws configure                                # Access key, region us-east-2
    gh auth login
+   make bootstrap-check                         # Dry run: plan ONLY
    make bootstrap ALERT_EMAIL=you@example.com   # State bucket, CI role, budget, repo variables
    ```
 
@@ -68,7 +69,7 @@ make up
 
    | Action | Then | Result |
    | --- | --- | --- |
-   | `apply` | Review deployments -> Approve | ~35 min. Summary shows site URL & ArgoCD access |
+   | `apply` | Review deployments -> Approve | ~35 min. Smoke test, then summary: site URL & ArgoCD access |
    | `destroy` | Review deployments -> Approve | Also nightly at 08:00 UTC |
 
 ## Commands
@@ -81,7 +82,8 @@ make up
 | `make plan` | Plan ALL prod layers (needs AWS & `TF_STATE_BUCKET`) |
 | `make security` | Blocking scans: secrets, IaC, Dockerfiles, workflows |
 | `make sast` | App code report (Semgrep, npm audit) |
-| `make bootstrap ALERT_EMAIL=` | One-time AWS setup |
+| `make bootstrap ALERT_EMAIL=` | One-time AWS setup (`bootstrap-check` - dry run) |
+| `make smoke` | Live checks: site, ArgoCD, lockdown |
 | `make bump VERSION=x.y.z` | Version everywhere (release branch) |
 | `make help` | All targets |
 
@@ -106,7 +108,8 @@ terraform/modules/  Tested modules
 terraform/live/     Terragrunt: root.hcl + global + prod/<layer>
 .github/workflows/  CI, release, infrastructure
 .github/actions/    Shared tool installer
-scripts/            Bootstrap, version bump
+ansible/            Bootstrap & smoke test playbooks
+scripts/            Version bump
 docs/               Architecture, ADRs, diagrams
 ```
 
@@ -116,13 +119,14 @@ docs/               Architecture, ADRs, diagrams
 | --- | --- | --- |
 | Terraform | AWS: VPC, EKS, RDS, CloudFront, alarms | Terragrunt |
 | Terragrunt | Layer order, outputs between layers, backend & provider ONCE | Infrastructure workflow |
+| Ansible | AWS bootstrap, live smoke test | make, Infrastructure workflow |
 | ArgoCD | Deploys charts from `main` | Terraform (platform layer) |
 | Helm | App packaging | ArgoCD |
 | External Secrets | RDS password -> Kubernetes Secret | ArgoCD |
 | GHCR | Images, provenance, SBOM | CI, Release workflow |
 | gitleaks, Trivy, Checkov, TFLint | Secrets & IaC - block | CI |
 | kubeconform, kube-linter | Kubernetes manifests - block | CI |
-| actionlint, zizmor, shellcheck | Workflows & scripts - block | CI |
+| actionlint, zizmor, shellcheck, ansible-lint | Workflows, scripts, playbooks - block | CI |
 | hadolint | Dockerfiles - block | CI |
 | CodeQL, Semgrep, SonarQube | SAST - report | CI, CodeQL workflow |
 | npm audit, Dependency Review | SCA - report | CI, PR workflow |

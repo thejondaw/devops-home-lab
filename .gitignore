@@ -29,6 +29,9 @@ terraform/modules/**/.terraform.lock.hcl
 terraform/live/**/*_generated.tf
 .terragrunt-cache/
 
+# Ansible - make ansible-install (Python packages & collections)
+.venv/
+
 # Helm
 helm/charts/*/charts/
 *.tgz

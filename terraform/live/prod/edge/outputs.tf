@@ -22,3 +22,8 @@ output "target_group_arn_suffix" {
   description = "Target group ARN suffix - dimension for CloudWatch metrics & alarms"
   value       = module.edge.target_group_arn_suffix
 }
+
+output "alb_dns_name" {
+  description = "ALB DNS name - smoke test checks it is NOT reachable directly"
+  value       = module.edge.alb_dns_name
+}

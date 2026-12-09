@@ -66,7 +66,7 @@ network -> eks -> database, edge -> platform, monitoring
 
 ## AWS setup
 
-`make bootstrap` ONCE ([scripts/bootstrap.sh](../scripts/bootstrap.sh)), then Infrastructure workflow.
+`make bootstrap` ONCE ([ansible/bootstrap.yml](../ansible/bootstrap.yml)), then Infrastructure workflow, then `make smoke` ([ansible/smoke.yml](../ansible/smoke.yml)) - CI runs it after apply.
 
 - State bucket `devops-home-lab-tfstate-<account-id>` from `TF_STATE_BUCKET` (`terraform/live/root.hcl`) - NO account data in Git
 - Repo variables: `AWS_ROLE_ARN` (CI role), `TF_STATE_BUCKET`, `ADMIN_PRINCIPAL_ARNS` (kubectl access)
