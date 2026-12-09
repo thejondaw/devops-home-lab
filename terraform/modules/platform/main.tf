@@ -186,7 +186,11 @@ module "karpenter" {
   iam_role_use_name_prefix      = false
   node_iam_role_name            = "${var.name}-karpenter-node" # EC2NodeClass spec.role
   node_iam_role_use_name_prefix = false
-  queue_name                    = "${var.name}-karpenter"
+  # Fluent Bit & CloudWatch agent use NODE role - without it app & Falco logs from these nodes NEVER reach CloudWatch
+  node_iam_role_additional_policies = {
+    CloudWatchAgentServerPolicy = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+  }
+  queue_name = "${var.name}-karpenter"
 
   # Controller policy > 6144 chars (managed policy limit) - inline allows 10240. Module docs suggest this for LimitExceeded
   enable_inline_policy = true
