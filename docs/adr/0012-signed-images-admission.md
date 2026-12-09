@@ -38,4 +38,4 @@ Checked before merge with kyverno CLI 1.20 on policies rendered by Terraform & r
 - Image released BEFORE this change (unsigned) can NOT start new pods - next release must ship signed images. Env is ephemeral - apply after release
 - Kyverno down = NO new app pods (scale, spot replacement) - fail closed on purpose. System namespaces NOT affected
 - Depends on public Sigstore (Fulcio, Rekor) & GHCR availability at admission
-- Verify by hand: `cosign verify <image> --certificate-identity-regexp '^https://github\.com/<owner>/devops-home-lab/\.github/workflows/_app\.yaml@refs/heads/(release|hotfix)/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`
+- Verify by hand (cosign v3 needs `--new-bundle-format=false` for classic `.sig`): `cosign verify <image> --new-bundle-format=false --certificate-identity-regexp '^https://github\.com/<owner>/devops-home-lab/\.github/workflows/_app\.yaml@refs/heads/(release|hotfix)/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`
