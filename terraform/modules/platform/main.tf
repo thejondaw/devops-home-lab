@@ -309,6 +309,148 @@ resource "kubectl_manifest" "karpenter_node_pool" {
 # ========== ArgoCD - App of Apps ========== #
 
 # Root app - LAST created, FIRST deleted: finalizer removes apps while controllers still run
+# Admission control - ONLY policies from this module (ADR-0012). Background, cleanup & reports controllers off - NOT used
+resource "helm_release" "kyverno" {
+  name       = "kyverno"
+  repository = "https://kyverno.github.io/kyverno"
+  chart      = "kyverno"
+  version    = var.chart_versions.kyverno
+
+  atomic           = true
+  namespace        = "kyverno"
+  create_namespace = true
+
+  values = [<<-EOF
+    backgroundController:
+      enabled: false
+    cleanupController:
+      enabled: false
+    reportsController:
+      enabled: false
+    webhooksCleanup:
+      enabled: true # Uninstall removes webhooks - destroy NOT blocked by dead webhook
+  EOF
+  ]
+
+  depends_on = [helm_release.aws_lb_controller]
+}
+
+locals {
+  image_prefix = trimsuffix(var.image_signing.images, "*") # ghcr.io/<owner>/<repo>/
+}
+
+# Native admission (NO Kyverno): app pods ONLY from our repository - incl. init & debug containers
+# Kyverno ImageValidatingPolicy sees ONLY images matching its glob - foreign images would pass there
+resource "kubectl_manifest" "image_registry_policy" {
+  yaml_body = yamlencode({
+    apiVersion = "admissionregistration.k8s.io/v1"
+    kind       = "ValidatingAdmissionPolicy"
+    metadata = {
+      name = "app-images-own-registry"
+    }
+    spec = {
+      failurePolicy = "Fail"
+      matchConstraints = {
+        resourceRules = [{
+          apiGroups   = [""]
+          apiVersions = ["v1"]
+          operations  = ["CREATE", "UPDATE"]
+          resources   = ["pods", "pods/ephemeralcontainers"]
+        }]
+      }
+      variables = [{
+        name       = "images"
+        expression = <<-EOT
+          object.spec.containers.map(c, c.image)
+          + (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : [])
+          + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers.map(c, c.image) : [])
+        EOT
+      }]
+      validations = [{
+        expression        = "variables.images.all(i, i.startsWith('${local.image_prefix}'))"
+        messageExpression = "'Images ONLY from ${local.image_prefix}, got: ' + variables.images.filter(i, !i.startsWith('${local.image_prefix}')).join(', ')"
+      }]
+    }
+  })
+}
+
+resource "kubectl_manifest" "image_registry_policy_binding" {
+  yaml_body = yamlencode({
+    apiVersion = "admissionregistration.k8s.io/v1"
+    kind       = "ValidatingAdmissionPolicyBinding"
+    metadata = {
+      name = "app-images-own-registry"
+    }
+    spec = {
+      policyName        = yamldecode(kubectl_manifest.image_registry_policy.yaml_body).metadata.name
+      validationActions = ["Deny"]
+      matchResources = {
+        namespaceSelector = {
+          matchLabels = { "kubernetes.io/metadata.name" = var.image_signing.namespace }
+        }
+      }
+    }
+  })
+}
+
+# Pods in app namespace: cosign keyless signature from OUR CI. Unsigned / wrong signer = rejected
+resource "kubectl_manifest" "image_policy" {
+  yaml_body = yamlencode({
+    apiVersion = "policies.kyverno.io/v1"
+    kind       = "ImageValidatingPolicy"
+    metadata = {
+      name = "signed-app-images"
+    }
+    spec = {
+      validationActions = ["Deny"]
+      failurePolicy     = "Fail" # Kyverno down = NO new app pods, NOT unverified ones
+      webhookConfiguration = {
+        timeoutSeconds = 15 # Registry & Rekor lookups
+      }
+      evaluation = {
+        background = { enabled = false }
+      }
+      matchConstraints = {
+        namespaceSelector = {
+          matchLabels = { "kubernetes.io/metadata.name" = var.image_signing.namespace }
+        }
+        resourceRules = [{
+          apiGroups   = [""]
+          apiVersions = ["v1"]
+          operations  = ["CREATE", "UPDATE"]
+          resources   = ["pods"]
+        }]
+      }
+      matchImageReferences = [{ glob = var.image_signing.images }]
+      # Tags stay as in Git - digest rewrite would fight ArgoCD
+      validationConfigurations = {
+        mutateDigest = false
+        verifyDigest = false
+        required     = true
+      }
+      # Official sample: https://kyverno.io/docs/policy-types/image-validating-policy/
+      attestors = [{
+        name = "ci"
+        cosign = {
+          keyless = {
+            identities = [{
+              issuer        = "https://token.actions.githubusercontent.com"
+              subjectRegExp = var.image_signing.signer_subject
+            }]
+          }
+          ctlog = { url = "https://rekor.sigstore.dev" }
+        }
+      }]
+      validations = [{
+        expression = "images.containers.map(image, verifyImageSignatures(image, [attestors.ci])).all(e, e > 0)"
+        message    = "Image NOT signed by CI (cosign keyless)"
+      }]
+    }
+  })
+
+  depends_on = [helm_release.kyverno]
+}
+
 resource "kubectl_manifest" "argocd_root_app" {
   yaml_body = yamlencode({
     apiVersion = "argoproj.io/v1alpha1"
@@ -348,11 +490,13 @@ resource "kubectl_manifest" "argocd_root_app" {
   # Destroy waits for finalizer
   wait = true
 
-  # Apps run ONLY on Karpenter nodes - NodePool first. Destroy: apps gone BEFORE nodes
+  # Apps run ONLY on Karpenter nodes - NodePool first, image policy first. Destroy: apps gone BEFORE nodes
   depends_on = [
     helm_release.argocd,
     helm_release.aws_lb_controller,
     helm_release.reloader,
+    kubectl_manifest.image_policy,
+    kubectl_manifest.image_registry_policy_binding,
     kubectl_manifest.cluster_secret_store,
     kubectl_manifest.karpenter_node_pool
   ]

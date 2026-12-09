@@ -128,6 +128,8 @@ docs/               Architecture, ADRs, diagrams
 | HPA | App replicas 2-6 on CPU | Helm charts |
 | External Secrets | RDS password -> Kubernetes Secret | ArgoCD |
 | GHCR | Images, provenance, SBOM | CI, Release workflow |
+| cosign | Keyless image signature (Sigstore) | CI |
+| Kyverno, ValidatingAdmissionPolicy | App pods ONLY our signed release images - block | Terraform (platform layer) |
 | gitleaks, Trivy, Checkov, TFLint | Secrets & IaC - block | CI |
 | Prowler | AWS account vs CIS 7.0 - report | Prowler workflow (weekly) |
 | kubeconform, kube-linter | Kubernetes manifests - block | CI |
