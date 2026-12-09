@@ -188,6 +188,9 @@ module "karpenter" {
   node_iam_role_use_name_prefix = false
   queue_name                    = "${var.name}-karpenter"
 
+  # Controller policy > 6144 chars (managed policy limit) - inline allows 10240. Module docs suggest this for LimitExceeded
+  enable_inline_policy = true
+
   create_pod_identity_association = true
   namespace                       = "kube-system"
   service_account                 = "karpenter"
