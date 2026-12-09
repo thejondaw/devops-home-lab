@@ -54,7 +54,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Extra tag on SAME manifest - digest & attestations stay valid
+      # Carbon copy of rc manifest - SAME digest, so cosign signature & attestations stay valid
+      # Default (--prefer-index=true) wraps it in NEW index = new digest, unsigned (Kyverno rejects)
       - name: Promote images (GHCR)
         if: steps.version.outputs.exists != 'true'
         env:
@@ -64,8 +65,11 @@ jobs:
           [ -n "$RC_SHA" ] || { echo "::error::HEAD is not a merge commit - merge release PR with 'Create a merge commit'"; exit 1; }
           for app in api web; do
             repo="ghcr.io/${GITHUB_REPOSITORY,,}/$app"
-            docker buildx imagetools create --tag "$repo:$VERSION" "$repo:$VERSION-rc.$RC_SHA"
-            echo "Promoted $repo:$VERSION-rc.$RC_SHA -> $repo:$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker buildx imagetools create --prefer-index=false --tag "$repo:$VERSION" "$repo:$VERSION-rc.$RC_SHA"
+            rc_digest=$(docker buildx imagetools inspect "$repo:$VERSION-rc.$RC_SHA" --format '{{json .Manifest.Digest}}')
+            digest=$(docker buildx imagetools inspect "$repo:$VERSION" --format '{{json .Manifest.Digest}}')
+            [ "$digest" = "$rc_digest" ] || { echo "::error::$app: $VERSION digest $digest != rc $rc_digest - signature would NOT match"; exit 1; }
+            echo "Promoted $repo:$VERSION-rc.$RC_SHA -> $repo:$VERSION ($digest)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
       - name: Create GitHub Release
