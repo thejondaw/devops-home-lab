@@ -17,6 +17,15 @@ output "subnet_ids" {
   }
 }
 
+output "subnet_cidrs" {
+  description = "Subnet CIDRs per tier: public, app, database - NetworkPolicy ipBlocks"
+  value = {
+    public   = [for az in var.vpc_configuration.azs : aws_subnet.public[az].cidr_block]
+    app      = [for az in var.vpc_configuration.azs : aws_subnet.app[az].cidr_block]
+    database = [for az in var.vpc_configuration.azs : aws_subnet.database[az].cidr_block]
+  }
+}
+
 output "nat_public_ip" {
   description = "Static egress IP of private subnets"
   value       = aws_eip.nat.public_ip

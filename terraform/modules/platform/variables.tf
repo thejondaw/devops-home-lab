@@ -60,8 +60,8 @@ variable "karpenter" {
   type = object({
     subnet_ids        = list(string)
     security_group_id = string
-    # By hand: SSM /aws/service/eks/optimized-ami/<k8s>/amazon-linux-2023/x86_64/standard/recommended/release_version
-    ami_alias = optional(string, "al2023@v20261204")
+    # By hand: SSM /aws/service/bottlerocket/aws-k8s-<k8s>/x86_64/latest/image_version (ADR-0011)
+    ami_alias = optional(string, "bottlerocket@v1.70.0")
     cpu_limit = optional(number, 8)
   })
 

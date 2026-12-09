@@ -49,6 +49,16 @@ variable "app_subnet_ids" {
   type        = list(string)
 }
 
+variable "public_subnet_cidrs" {
+  description = "Public subnets - ALB nodes, ONLY source allowed into web pods (network)"
+  type        = list(string)
+}
+
+variable "database_subnet_cidrs" {
+  description = "Database subnets - ONLY egress target of api besides DNS (network)"
+  type        = list(string)
+}
+
 variable "cluster_security_group_id" {
   description = "EKS cluster security group - Karpenter nodes (eks)"
   type        = string

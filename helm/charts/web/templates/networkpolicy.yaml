@@ -11,9 +11,38 @@ spec:
       {{- include "web.selectorLabels" . | nindent 6 }}
   policyTypes:
     - Ingress
-  # ALB (target ip) hits pod IP directly. Exposure via SGs: CloudFront -> ALB -> pods
+    - Egress
+  # ALB (target type ip) hits pod IP from public subnets. CloudFront -> ALB enforced by SGs
   ingress:
     - ports:
         - port: {{ .Values.service.targetPort }}
+          protocol: TCP
+      {{- with .Values.networkPolicy.albCidrs }}
+      from:
+        {{- range . }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      {{- end }}
+  egress:
+    # DNS - CoreDNS ONLY
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api
+      ports:
+        - port: {{ .Values.networkPolicy.apiPort }}
           protocol: TCP
 {{- end }}

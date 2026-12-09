@@ -15,6 +15,11 @@ images:
 web:
   targetGroupArn: ""
 
+# Subnet CIDRs for NetworkPolicy ipBlocks
+networkPolicy:
+  albCidrs: []
+  databaseCidrs: []
+
 # Karpenter NodePool for app pods
 nodeSelector: {}
 

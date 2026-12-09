@@ -19,7 +19,7 @@
 | Cost cap | NodePool `limits.cpu: 8` - HPA burst can NOT buy more |
 | Spot | SQS interruption queue + EventBridge (spot, rebalance, health, state change) - drain BEFORE reclaim |
 | Hardening | IMDSv2 ONLY, hop limit 1 (pods use Pod Identity), encrypted gp3, private subnets, cluster SG by ID - NO discovery tags |
-| AMI | `al2023@v20261204` pinned - new AMI = reviewed change, NOT surprise replacement. Bump by hand from SSM |
+| AMI | Pinned - new AMI = reviewed change, NOT surprise replacement. Bump by hand from SSM. Bottlerocket since [ADR-0011](0011-cluster-hardening.md) |
 | IAM, queue | `terraform-aws-modules/eks//modules/karpenter` ~> 21.30 (official example), Pod Identity |
 | Destroy | Terraform: root app -> NodePool -> EC2NodeClass (finalizers wait) -> chart. `ansible/pre-destroy.yml` before destroy: delete NodePools, fallback terminate instances tagged for THIS cluster |
 | Max pods | Karpenter default (ENI limit, 17 on t3.medium) - NOT 110 like managed group: kube-reserved grows with maxPods |

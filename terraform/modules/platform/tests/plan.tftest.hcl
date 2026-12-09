@@ -99,8 +99,14 @@ run "karpenter_nodes_cheap_and_locked_down" {
   }
 
   assert {
-    condition     = yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings[0].ebs.encrypted
+    condition     = alltrue([for d in yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings : d.ebs.encrypted])
     error_message = "Karpenter node disks must be encrypted."
+  }
+
+  # Bottlerocket WITHOUT xvdb = node never joins
+  assert {
+    condition     = [for d in yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings : d.deviceName] == ["/dev/xvda", "/dev/xvdb"]
+    error_message = "Bottlerocket needs OS (xvda) & data (xvdb) volumes."
   }
 
   assert {
@@ -132,7 +138,7 @@ run "karpenter_cpu_limit_override" {
   }
 
   assert {
-    condition     = startswith(yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.amiSelectorTerms[0].alias, "al2023@v")
+    condition     = startswith(yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.amiSelectorTerms[0].alias, "bottlerocket@v")
     error_message = "Null ami_alias must fall back to pinned default."
   }
 }

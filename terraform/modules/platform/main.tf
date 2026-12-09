@@ -242,10 +242,11 @@ resource "kubectl_manifest" "karpenter_node_class" {
         httpTokens              = "required" # IMDSv2 ONLY
         httpPutResponseHopLimit = 1          # Pods NOT reach IMDS - Pod Identity instead
       }
-      blockDeviceMappings = [{
-        deviceName = "/dev/xvda"
+      # Bottlerocket: xvda = read-only OS, xvdb = containers & logs. Set here = NO Karpenter defaults
+      blockDeviceMappings = [for device, size in { "/dev/xvda" = "4Gi", "/dev/xvdb" = "20Gi" } : {
+        deviceName = device
         ebs = {
-          volumeSize = "20Gi"
+          volumeSize = size
           volumeType = "gp3"
           encrypted  = true
         }

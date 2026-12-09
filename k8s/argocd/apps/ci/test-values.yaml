@@ -4,6 +4,9 @@ images:
   web: ghcr.io/example/devops-home-lab/web
 web:
   targetGroupArn: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/devops-home-lab-prod-tg/0123456789abcdef
+networkPolicy:
+  albCidrs: [10.0.0.0/24, 10.0.1.0/24]
+  databaseCidrs: [10.0.20.0/24, 10.0.21.0/24]
 database:
   host: db.example.com
   name: devopsdb

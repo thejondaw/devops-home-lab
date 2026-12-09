@@ -54,5 +54,8 @@ livenessProbe:
 targetGroupBinding:
   targetGroupARN: "" # Set by ArgoCD root app
 
+# Allowlist: ALB -> web, web -> DNS & api. Default-deny comes from api chart
 networkPolicy:
   enabled: true
+  albCidrs: [] # Public subnets, set by ArgoCD root app. Empty = any source (local)
+  apiPort: 3000 # api container port

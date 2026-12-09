@@ -24,5 +24,8 @@ spec:
         {{- end }}
         database:
           {{- toYaml .Values.database | nindent 10 }}
+        networkPolicy:
+          databaseCidrs:
+            {{- toYaml .Values.networkPolicy.databaseCidrs | nindent 12 }}
   {{- include "apps.destination" . | nindent 2 }}
   {{- include "apps.syncPolicy" . | nindent 2 }}

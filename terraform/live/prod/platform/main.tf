@@ -30,6 +30,10 @@ module "platform" {
     web = {
       targetGroupArn = var.target_group_arn
     }
+    networkPolicy = {
+      albCidrs      = var.public_subnet_cidrs
+      databaseCidrs = var.database_subnet_cidrs
+    }
     database = {
       host      = var.database.host
       port      = var.database.port
