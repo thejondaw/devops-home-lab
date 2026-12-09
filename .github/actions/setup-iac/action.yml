@@ -1,0 +1,43 @@
+# Terraform, Terragrunt & (optional) Ansible - same pins in every infrastructure job
+name: Setup IaC
+description: Terraform, Terragrunt, optional Ansible venv & collections
+
+inputs:
+  terraform-version:
+    description: Terraform version
+    required: true
+  terragrunt-version:
+    description: Terragrunt version
+    required: true
+  ansible:
+    description: Also install Ansible (apply, destroy)
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    - name: Setup Terragrunt
+      uses: ./.github/actions/install-tool
+      with:
+        binary: terragrunt
+        url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ inputs.terragrunt-version }}/terragrunt_linux_amd64
+        checksums-url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ inputs.terragrunt-version }}/SHA256SUMS
+
+    - name: Setup Python
+      if: inputs.ansible == 'true'
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.13" # ansible-core 2.22 needs >= 3.13
+
+    - name: Install Ansible
+      if: inputs.ansible == 'true'
+      shell: bash
+      run: |
+        pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
+        ansible-galaxy collection install -r ansible/requirements.yml

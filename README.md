@@ -60,7 +60,7 @@ make up
    aws configure                                # Access key, region us-east-2
    gh auth login
    make bootstrap-check                         # Dry run: plan ONLY
-   make bootstrap ALERT_EMAIL=you@example.com   # State bucket, CI role, budget, repo variables
+   make bootstrap ALERT_EMAIL=you@example.com   # State bucket, CI roles, budget, repo variables, nightly environment
    ```
 
    Confirm subscription in AWS email.
@@ -127,6 +127,7 @@ docs/               Architecture, ADRs, diagrams
 | External Secrets | RDS password -> Kubernetes Secret | ArgoCD |
 | GHCR | Images, provenance, SBOM | CI, Release workflow |
 | gitleaks, Trivy, Checkov, TFLint | Secrets & IaC - block | CI |
+| Prowler | AWS account vs CIS 7.0 - report | Prowler workflow (weekly) |
 | kubeconform, kube-linter | Kubernetes manifests - block | CI |
 | actionlint, zizmor, shellcheck, ansible-lint | Workflows, scripts, playbooks - block | CI |
 | hadolint | Dockerfiles - block | CI |

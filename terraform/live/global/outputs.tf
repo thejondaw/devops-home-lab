@@ -3,7 +3,7 @@ output "alerts_topic_arn" {
   value       = aws_sns_topic.alerts.arn
 }
 
-output "github_actions_role_arn" {
-  description = "IAM role ARN for GitHub Actions (aws-actions/configure-aws-credentials: role-to-assume)"
-  value       = aws_iam_role.github_actions.arn
+output "ci_role_arns" {
+  description = "CI role ARNs by purpose: apply, plan, audit (repo variables AWS_<PURPOSE>_ROLE_ARN)"
+  value       = { for k, r in aws_iam_role.ci : k => r.arn }
 }

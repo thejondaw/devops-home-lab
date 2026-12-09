@@ -121,16 +121,20 @@
       environment: *tg_env
       changed_when: true
 
-    - name: Read CI role
+    - name: Read CI roles
       ansible.builtin.command:
-        argv: [terragrunt, output, --non-interactive, --log-level, error, -raw, github_actions_role_arn]
+        argv: [terragrunt, output, --non-interactive, --log-level, error, -json, ci_role_arns]
         chdir: "{{ global_dir }}"
       environment:
         TF_STATE_BUCKET: "{{ bucket }}"
-      register: role
+      register: roles_out
       changed_when: false
       check_mode: false
       failed_when: false # Check mode on new account - NO state yet
+
+    - name: Set CI roles
+      ansible.builtin.set_fact:
+        ci_roles: "{{ roles_out.stdout | from_json if roles_out.rc == 0 and roles_out.stdout else {} }}"
 
     - name: Read repository variables
       ansible.builtin.command: gh variable list --repo {{ repo }} --json name,value
@@ -143,15 +147,44 @@
       vars:
         current: "{{ current_vars.stdout | from_json | items2dict(key_name='name', value_name='value') }}"
         wanted:
-          AWS_ROLE_ARN: "{{ role.stdout }}"
+          AWS_APPLY_ROLE_ARN: "{{ ci_roles.apply | default('') }}"
+          AWS_PLAN_ROLE_ARN: "{{ ci_roles.plan | default('') }}"
+          AWS_AUDIT_ROLE_ARN: "{{ ci_roles.audit | default('') }}"
           TF_STATE_BUCKET: "{{ bucket }}"
           ADMIN_PRINCIPAL_ARNS: "{{ [caller.arn] | to_json }}" # kubectl access to EKS for whoever runs bootstrap
-      when: role.stdout and current[item.key] | default('') != item.value
+      when: ci_roles | length > 0 and current[item.key] | default('') != item.value
       ansible.builtin.command:
         argv: [gh, variable, set, "{{ item.key }}", --repo, "{{ repo }}", --body, "{{ item.value }}"]
       loop: "{{ wanted | dict2items }}"
       loop_control:
         label: "{{ item.key }}"
+      changed_when: true
+
+    # Single admin role before ADR-0010 - stale ARN must NOT be used by mistake
+    - name: Remove old AWS_ROLE_ARN
+      when: ci_roles | length > 0 and 'AWS_ROLE_ARN' in (current_vars.stdout | from_json | map(attribute='name'))
+      ansible.builtin.command: gh variable delete AWS_ROLE_ARN --repo {{ repo }}
+      changed_when: true
+
+    # Nightly destroy assumes apply role ONLY via this environment - develop branch ONLY, NO reviewers (cron)
+    - name: Read nightly environment
+      ansible.builtin.command: gh api repos/{{ repo }}/environments/nightly/deployment-branch-policies --jq '[.branch_policies[].name]'
+      register: nightly
+      changed_when: false
+      failed_when: false # 404 - NOT created yet
+      check_mode: false
+
+    - name: Create nightly environment
+      when: nightly.rc != 0
+      ansible.builtin.command:
+        argv: [gh, api, -X, PUT, "repos/{{ repo }}/environments/nightly", --input, "-"]
+        stdin: '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+      changed_when: true
+
+    - name: Allow ONLY develop in nightly environment
+      when: nightly.rc != 0 or 'develop' not in (nightly.stdout | from_json)
+      ansible.builtin.command:
+        argv: [gh, api, -X, POST, "repos/{{ repo }}/environments/nightly/deployment-branch-policies", -f, name=develop, -f, type=branch]
       changed_when: true
 
     - name: Done

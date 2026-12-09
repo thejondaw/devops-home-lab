@@ -35,37 +35,74 @@ resource "aws_iam_openid_connect_provider" "github" {
   client_id_list = ["sts.amazonaws.com"]
 }
 
-# CI role - OIDC, NO static keys
-resource "aws_iam_role" "github_actions" {
-  name = "devops-home-lab-github-actions"
+# CI roles - OIDC, NO static keys. Subject decides role: who runs WHAT (ADR-0010)
+# Immutable subject prefix (owner & repo IDs) - recreated repo with same name gets NO access
+locals {
+  ci_roles = {
+    # Environment-gated: prod = required reviewers, nightly = develop branch ONLY
+    apply = {
+      subjects = ["environment:prod", "environment:nightly"]
+      policies = ["arn:aws:iam::aws:policy/AdministratorAccess"] # Creates IAM, VPC, EKS, RDS
+    }
+    # Any branch & PR - read ONLY. State readable: plan needs it
+    plan = {
+      subjects = ["ref:refs/heads/*", "pull_request"]
+      policies = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+    }
+    # Prowler from default branch ONLY
+    audit = {
+      subjects = ["ref:refs/heads/develop"]
+      policies = [
+        "arn:aws:iam::aws:policy/SecurityAudit",
+        "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess"
+      ]
+    }
+  }
 
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Principal = {
-          Federated = aws_iam_openid_connect_provider.github.arn
-        }
-        Action = "sts:AssumeRoleWithWebIdentity"
-        Condition = {
-          StringEquals = {
-            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          }
-          StringLike = {
-            # Immutable subject (owner & repo IDs) - recreated repo with same name gets NO access
-            "token.actions.githubusercontent.com:sub" = "${var.github_oidc_subject_prefix}:*"
-          }
-        }
-      }
-    ]
-  })
+  ci_role_policies = merge([
+    for role, cfg in local.ci_roles : { for arn in cfg.policies : "${role}/${basename(arn)}" => { role = role, arn = arn } }
+  ]...)
 }
 
-# Admin - Terraform creates IAM, VPC, EKS, RDS
-resource "aws_iam_role_policy_attachment" "github_actions_admin" {
-  role       = aws_iam_role.github_actions.name
-  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+data "aws_iam_policy_document" "ci_trust" {
+  for_each = local.ci_roles
+
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    # StringLike ONLY for wildcard subjects - exact match for apply & audit
+    condition {
+      test     = anytrue([for s in each.value.subjects : strcontains(s, "*")]) ? "StringLike" : "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = [for s in each.value.subjects : "${var.github_oidc_subject_prefix}:${s}"]
+    }
+  }
+}
+
+resource "aws_iam_role" "ci" {
+  for_each = local.ci_roles
+
+  name                 = "devops-home-lab-ci-${each.key}"
+  assume_role_policy   = data.aws_iam_policy_document.ci_trust[each.key].json
+  max_session_duration = 7200 # Apply ~40 min - 1h default could expire mid-apply
+}
+
+resource "aws_iam_role_policy_attachment" "ci" {
+  for_each = local.ci_role_policies
+
+  role       = aws_iam_role.ci[each.value.role].name
+  policy_arn = each.value.arn
 }
 
 # Global - email subscription survives environment recreation

@@ -34,8 +34,13 @@ variable "admin_principal_arns" {
 
 # From dependencies (terragrunt.hcl)
 
-variable "github_actions_role_arn" {
-  description = "CI role - always cluster admin (global)"
+variable "ci_apply_role_arn" {
+  description = "CI apply role - always cluster admin (global)"
+  type        = string
+}
+
+variable "ci_plan_role_arn" {
+  description = "CI plan role - read-only cluster access (global)"
   type        = string
 }
 

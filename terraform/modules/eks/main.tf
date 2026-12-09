@@ -115,6 +115,26 @@ resource "aws_eks_access_policy_association" "admins" {
   }
 }
 
+# Read ONLY incl. Secrets - CI plan refreshes Helm releases (stored as Secrets)
+resource "aws_eks_access_entry" "viewers" {
+  for_each = toset(var.viewer_principal_arns)
+
+  cluster_name  = aws_eks_cluster.this.name
+  principal_arn = each.value
+}
+
+resource "aws_eks_access_policy_association" "viewers" {
+  for_each = toset(var.viewer_principal_arns)
+
+  cluster_name  = aws_eks_cluster.this.name
+  principal_arn = aws_eks_access_entry.viewers[each.value].principal_arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSAdminViewPolicy"
+
+  access_scope {
+    type = "cluster"
+  }
+}
+
 # =================== NODE GROUP =================== #
 
 resource "aws_eks_node_group" "this" {

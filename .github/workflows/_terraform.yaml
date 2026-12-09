@@ -109,12 +109,14 @@ jobs:
           terragrunt dag graph --working-dir terraform/live
 
       # Plain Terraform - backend & AWS provider NOT generated, NO cloud access
-      - name: Validate root modules
+      # Root tests ONLY where present (global - who can assume CI roles)
+      - name: Validate & test root modules
         run: |
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
           for dir in $(find terraform/live -name terragrunt.hcl -printf '%h\n' | sort); do
             echo "::group::$dir"
             terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
             terraform -chdir="$dir" validate
+            [ ! -d "$dir/tests" ] || terraform -chdir="$dir" test
             echo "::endgroup::"
           done
