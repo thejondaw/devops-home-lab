@@ -109,6 +109,10 @@ jobs:
           terragrunt dag graph --working-dir terraform/live
 
       # Plain Terraform - backend & AWS provider NOT generated, NO cloud access
+      # mock_outputs hide missing outputs on plan - apply would fail halfway
+      - name: Dependency outputs exist
+        run: scripts/check-dependency-outputs.sh
+
       # Root tests ONLY where present (global - who can assume CI roles)
       - name: Validate & test root modules
         run: |

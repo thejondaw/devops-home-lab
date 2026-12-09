@@ -77,6 +77,7 @@ tf-test: ## Validate & test modules (mocked providers, no AWS access needed)
 .PHONY: tf-live
 tf-live: ## Terragrunt config & live roots (NO AWS - mock outputs, no backend)
 	TF_STATE_BUCKET=local-no-backend terragrunt hcl validate --working-dir terraform/live
+	scripts/check-dependency-outputs.sh
 	@for dir in $$(find terraform/live -name terragrunt.hcl -not -path '*/.terragrunt-cache/*' -printf '%h\n' | sort); do \
 		echo "== $$dir"; \
 		terraform -chdir=$$dir init -backend=false -input=false -lockfile=readonly > /dev/null; \
