@@ -51,6 +51,10 @@
     "description": "Ansible venv - recompiles hashed requirements.txt from requirements.in",
     "managerFilePatterns": ["/^ansible/requirements\\.txt$/"]
   },
+  "mise": {
+    "description": "Workstation CLIs - .config/mise.toml",
+    "managerFilePatterns": ["/^\\.config/mise\\.toml$/"]
+  },
   "customManagers": [
     {
       "description": "Versions with '# renovate:' comment (workflows, .config/tflint.hcl, Terraform chart versions)",
