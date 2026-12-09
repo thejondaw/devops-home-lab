@@ -36,8 +36,31 @@ variable "chart_versions" {
     reloader = optional(string, "2.2.21")
     # renovate: datasource=docker depName=public.ecr.aws/karpenter/karpenter
     karpenter = optional(string, "1.15.4")
+    # renovate: datasource=helm depName=kyverno registryUrl=https://kyverno.github.io/kyverno
+    kyverno = optional(string, "3.10.0")
+    # renovate: datasource=helm depName=falco registryUrl=https://falcosecurity.github.io/charts
+    falco = optional(string, "9.2.2")
   })
   default = {}
+}
+
+variable "image_signing" {
+  description = "Admission: app namespace runs ONLY these images, signed keyless by this CI workflow identity (ADR-0012)"
+  type = object({
+    namespace      = string
+    images         = string # Glob, e.g. ghcr.io/<owner>/<repo>/*
+    signer_subject = string # RE2 regexp on Fulcio certificate SAN (workflow ref)
+  })
+
+  validation {
+    condition     = endswith(var.image_signing.images, "/*") && !strcontains(trimsuffix(var.image_signing.images, "/*"), "*")
+    error_message = "images must be ONE repository prefix ending with /* - NOT a wildcard registry."
+  }
+
+  validation {
+    condition     = startswith(var.image_signing.signer_subject, "^https://github\\.com/") && endswith(var.image_signing.signer_subject, "$")
+    error_message = "signer_subject must be anchored (^...$) GitHub workflow identity."
+  }
 }
 
 variable "gitops" {
@@ -60,8 +83,8 @@ variable "karpenter" {
   type = object({
     subnet_ids        = list(string)
     security_group_id = string
-    # By hand: SSM /aws/service/eks/optimized-ami/<k8s>/amazon-linux-2023/x86_64/standard/recommended/release_version
-    ami_alias = optional(string, "al2023@v20261204")
+    # By hand: SSM /aws/service/bottlerocket/aws-k8s-<k8s>/x86_64/latest/image_version (ADR-0011)
+    ami_alias = optional(string, "bottlerocket@v1.70.0")
     cpu_limit = optional(number, 8)
   })
 

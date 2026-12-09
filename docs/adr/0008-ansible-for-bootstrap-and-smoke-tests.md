@@ -14,7 +14,8 @@
 | Playbook | What | Runs |
 | --- | --- | --- |
 | `ansible/bootstrap.yml` | Bucket (`amazon.aws.s3_bucket`), global plan -> confirm -> apply, repo variables ONLY when different | `make bootstrap`, `make bootstrap-check` (`--check` - plan ONLY, lock skipped) |
-| `ansible/smoke.yml` | Site shows DB time, security headers, HTTP -> HTTPS, ArgoCD apps Synced & Healthy, namespace `restricted`, ALB NOT reachable directly, RDS private & encrypted | CI after `apply`, `make smoke` |
+| `ansible/smoke.yml` | Site shows DB time, security headers, HTTP -> HTTPS, ArgoCD apps Synced & Healthy, namespace `restricted`, ALB NOT reachable directly, RDS private & encrypted, NetworkPolicy, Bottlerocket, admission, Falco | CI after `apply`, `make smoke` |
+| `ansible/kube-bench.yml` | CIS EKS benchmark job on managed node - report ONLY | CI after `apply`, `make kube-bench` |
 
 - Pinned: `requirements.txt` with hashes (`--require-hashes`, from `requirements.in`), collections in `requirements.yml`, ansible-lint in workflow
 - Python 3.13 - ansible-core 2.22 needs it, `actions/setup-python` in CI

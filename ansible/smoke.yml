@@ -79,6 +79,21 @@
           register: hpas
           failed_when: hpas.resources | map(attribute='metadata.name') | sort != ['api', 'web']
 
+        # Default-deny + allowlist (ADR-0011). Traffic itself proven by site check below
+        - name: NetworkPolicies default-deny & allowlist
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: networking.k8s.io/v1
+            kind: NetworkPolicy
+            namespace: "{{ app_namespace }}"
+          register: netpols
+          vars:
+            deny: "{{ netpols.resources | selectattr('metadata.name', '==', 'default-deny') | list }}"
+          failed_when: >-
+            netpols.resources | map(attribute='metadata.name') | sort != ['api', 'default-deny', 'web']
+            or deny[0].spec.podSelector != {}
+            or deny[0].spec.policyTypes | sort != ['Egress', 'Ingress']
+
         # Apps pinned to Karpenter NodePool - managed nodes = system ONLY
         - name: Karpenter nodes
           kubernetes.core.k8s_info:
@@ -86,6 +101,12 @@
             kind: Node
             label_selectors: [karpenter.sh/nodepool=apps]
           register: karpenter_nodes
+
+        - name: Karpenter nodes run Bottlerocket
+          ansible.builtin.assert:
+            that: karpenter_nodes.resources | map(attribute='status.nodeInfo.osImage') | reject('match', 'Bottlerocket') | list | length == 0
+            fail_msg: "Non-Bottlerocket Karpenter nodes: {{ karpenter_nodes.resources | map(attribute='status.nodeInfo.osImage') | unique }}"
+            quiet: true
 
         - name: App pods
           kubernetes.core.k8s_info:
@@ -105,6 +126,62 @@
               - pod_node_names | difference(karpenter_node_names) | length == 0
             fail_msg: "App pods on non-Karpenter nodes: {{ pod_node_names | difference(karpenter_node_names) }}"
             quiet: true
+
+        # ===== Runtime detection (ADR-0013) ===== #
+
+        # Every node watched - incl. fresh Karpenter nodes (NO taints on app or system nodes)
+        - name: Falco runs on every node
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: apps/v1
+            kind: DaemonSet
+            namespace: falco
+            name: falco
+          register: falco
+          until: >-
+            falco.resources | length == 1
+            and falco.resources[0].status.desiredNumberScheduled | default(0) > 0
+            and falco.resources[0].status.numberReady | default(0) == falco.resources[0].status.desiredNumberScheduled
+          retries: 30
+          delay: 10
+
+        # ===== Admission: ONLY our signed images (ADR-0012) ===== #
+
+        # Server-side dry run - admission runs, NOTHING stored. Pod passes PSS restricted - else PSS rejects first
+        - name: Foreign & unsigned images rejected
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig.path }}"
+            definition:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: "smoke-{{ item.name }}"
+                namespace: "{{ app_namespace }}"
+              spec:
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 10001
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: smoke
+                    image: "{{ item.image }}"
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      capabilities:
+                        drop: [ALL]
+          check_mode: true
+          register: admission
+          failed_when: admission is not failed or item.expect not in admission.msg | default('')
+          loop:
+            - name: foreign
+              image: public.ecr.aws/docker/library/busybox:1.37
+              expect: Images ONLY from # ValidatingAdmissionPolicy
+            - name: unsigned
+              image: "{{ (app_pods.resources | first).spec.containers[0].image | regex_replace(':[^:/]+$', '') }}:smoke-unsigned"
+              expect: signed-app-images # Kyverno
+          loop_control:
+            label: "{{ item.name }}"
 
         # ===== Public path: CloudFront -> ALB -> web -> api -> RDS ===== #
 

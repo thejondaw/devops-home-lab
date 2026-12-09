@@ -38,6 +38,11 @@ variables {
     subnet_ids        = ["subnet-a", "subnet-b"]
     security_group_id = "sg-cluster"
   }
+  image_signing = {
+    namespace      = "app"
+    images         = "ghcr.io/example/devops-home-lab/*"
+    signer_subject = "^https://github\\.com/example/devops-home-lab/\\.github/workflows/_app\\.yaml@refs/heads/(release|hotfix)/.+$"
+  }
   secrets_manager_arns = ["arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-1"]
   gitops = {
     repo_url = "https://github.com/thejondaw/devops-home-lab.git"
@@ -99,8 +104,14 @@ run "karpenter_nodes_cheap_and_locked_down" {
   }
 
   assert {
-    condition     = yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings[0].ebs.encrypted
+    condition     = alltrue([for d in yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings : d.ebs.encrypted])
     error_message = "Karpenter node disks must be encrypted."
+  }
+
+  # Bottlerocket WITHOUT xvdb = node never joins
+  assert {
+    condition     = [for d in yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings : d.deviceName] == ["/dev/xvda", "/dev/xvdb"]
+    error_message = "Bottlerocket needs OS (xvda) & data (xvdb) volumes."
   }
 
   assert {
@@ -132,8 +143,62 @@ run "karpenter_cpu_limit_override" {
   }
 
   assert {
-    condition     = startswith(yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.amiSelectorTerms[0].alias, "al2023@v")
+    condition     = startswith(yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.amiSelectorTerms[0].alias, "bottlerocket@v")
     error_message = "Null ami_alias must fall back to pinned default."
   }
+}
+
+run "app_images_signed_and_ours_only" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.image_policy.yaml_body).spec.validationActions == ["Deny"] && yamldecode(kubectl_manifest.image_policy.yaml_body).spec.failurePolicy == "Fail"
+    error_message = "Image policy must deny & fail closed."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.image_policy.yaml_body).spec.validationConfigurations.required
+    error_message = "Signature must be required."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.image_policy.yaml_body).spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "app"
+    error_message = "Policy must cover app namespace."
+  }
+
+  assert {
+    condition     = strcontains(yamldecode(kubectl_manifest.image_registry_policy.yaml_body).spec.validations[0].expression, "startsWith('ghcr.io/example/devops-home-lab/')")
+    error_message = "Registry allowlist must be our repository prefix."
+  }
+
+  # Kyverno ignores images outside its glob - foreign images blocked ONLY here
+  assert {
+    condition     = yamldecode(kubectl_manifest.image_registry_policy.yaml_body).spec.failurePolicy == "Fail" && yamldecode(kubectl_manifest.image_registry_policy_binding.yaml_body).spec.validationActions == ["Deny"]
+    error_message = "Registry policy must deny & fail closed."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.image_registry_policy_binding.yaml_body).spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "app"
+    error_message = "Registry policy must bind to app namespace."
+  }
+
+  assert {
+    condition     = strcontains(yamldecode(kubectl_manifest.image_registry_policy.yaml_body).spec.variables[0].expression, "initContainers") && strcontains(yamldecode(kubectl_manifest.image_registry_policy.yaml_body).spec.variables[0].expression, "ephemeralContainers")
+    error_message = "Registry policy must cover init & debug containers."
+  }
+}
+
+run "image_signing_rejects_wildcard_registry" {
+  command = plan
+
+  variables {
+    image_signing = {
+      namespace      = "app"
+      images         = "ghcr.io/*"
+      signer_subject = ".*"
+    }
+  }
+
+  expect_failures = [var.image_signing]
 }
 
