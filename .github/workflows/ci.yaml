@@ -59,11 +59,11 @@ jobs:
             echo "api=$(match '^apps/api/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "web=$(match '^apps/web/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "helm=$(match '^helm/|^k8s/|^\.github/workflows/(ci|_helm)\.yaml$')"
-            echo "terraform=$(match '^terraform/|^\.tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
-            echo "ansible=$(match '^ansible/|^\.ansible-lint$|^\.github/workflows/(ci|_ansible)\.yaml$')"
+            echo "terraform=$(match '^terraform/|^\.config/tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
+            echo "ansible=$(match '^ansible/|^\.config/ansible-lint\.yml$|^\.github/workflows/(ci|_ansible)\.yaml$')"
             # Scanners ONLY for changed scope. Secret scans ALWAYS run
-            echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.checkov\.yaml$|^\.trivyignore\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
-            echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^\.hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
+            echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.config/(checkov|trivyignore)\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
+            echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^\.config/hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
             echo "workflows=$(match '^\.github/workflows/|^\.github/actions/|^scripts/')"
             echo "sast=$(match '^apps/[^/]+/src/|^\.github/workflows/(ci|_security)\.yaml$')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -228,6 +228,8 @@ jobs:
       - name: Scan
         if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        with:
+          args: -Dproject.settings=.config/sonar-project.properties
 
   ci-ok:
     name: CI OK

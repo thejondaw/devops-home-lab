@@ -50,7 +50,7 @@ PR title becomes squash commit - Conventional Commits.
 ## Versioning
 
 SemVer. MAJOR - breaking, MINOR - feature, PATCH - fix (hotfix ALWAYS PATCH).
-Source of truth: [`VERSION`](VERSION). `make bump VERSION=x.y.z` updates it everywhere.
+Source of truth: [`VERSION`](../VERSION). `make bump VERSION=x.y.z` updates it everywhere.
 
 ## Release
 
@@ -65,7 +65,7 @@ gh pr create --base main --title "chore(release): 1.2.0" --body "Release 1.2.0"
 
 1. Every push builds `1.2.0-rc.<sha>` images. Fixes ONLY (`fix/*` PRs into release branch).
 2. Merge into `main` with **Create a merge commit**.
-3. [Release workflow](.github/workflows/release.yaml): rc image -> `1.2.0` (NOT rebuilt), tag `v1.2.0`, GitHub Release, back-merge PR.
+3. [Release workflow](workflows/release.yaml): rc image -> `1.2.0` (NOT rebuilt), tag `v1.2.0`, GitHub Release, back-merge PR.
 4. ArgoCD deploys new tag from `main`.
 5. Merge back-merge PR with **Create a merge commit**.
 
@@ -107,11 +107,11 @@ gh attestation verify oci://ghcr.io/thejondaw/devops-home-lab/api:<tag> --repo t
 | E2E | `docker-compose.yaml` - web -> api -> database | CI, `make e2e` |
 | Smoke | Built image starts, answers, stops on SIGTERM | CI |
 
-Known bugs = `test.failing(...)` ([ADR-0002](docs/adr/0002-applications-kept-as-delivered.md)). Jest says it passes - bug fixed, make it `test(...)`.
+Known bugs = `test.failing(...)` ([ADR-0002](../docs/adr/0002-applications-kept-as-delivered.md)). Jest says it passes - bug fixed, make it `test(...)`.
 
 ## Security
 
-Platform code (Terraform, Helm, Dockerfiles, workflows, scripts): ANY finding blocks. Fix it or accept with reason in `.checkov.yaml`, `.trivyignore.yaml`, `.kube-linter.yaml`, `.hadolint.yaml`, `.gitleaksignore`.
-App code: report ONLY ([ADR-0006](docs/adr/0006-security-scanning.md)).
+Platform code (Terraform, Helm, Dockerfiles, workflows, scripts): ANY finding blocks. Fix it or accept with reason in `.config/` (`checkov.yaml`, `trivyignore.yaml`, `kube-linter.yaml`, `hadolint.yaml`) or `.gitleaksignore`.
+App code: report ONLY ([ADR-0006](../docs/adr/0006-security-scanning.md)).
 
 Local tools for `make check`: Node.js 22, Docker or Podman with compose, Terraform, Terragrunt, Python 3.13, ansible-lint, TFLint, Helm, kubeconform, kube-linter, gitleaks, Checkov, Trivy, hadolint, actionlint, zizmor, shellcheck, Semgrep.

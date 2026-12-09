@@ -45,8 +45,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }} # Plugin download without rate limit
         run: |
-          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
-          tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl" --chdir terraform --format compact
+          tflint --init --config "$GITHUB_WORKSPACE/.config/tflint.hcl"
+          tflint --recursive --config "$GITHUB_WORKSPACE/.config/tflint.hcl" --chdir terraform --format compact
 
   modules:
     name: Test module ${{ matrix.module }}

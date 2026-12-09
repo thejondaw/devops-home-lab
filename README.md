@@ -107,7 +107,9 @@ k8s/argocd/         App of apps & AppProject
 terraform/modules/  Tested modules
 terraform/live/     Terragrunt: root.hcl + global + prod/<layer>
 .github/workflows/  CI, release, infrastructure
-.github/actions/    Shared tool installer
+.github/actions/    Shared tool installer, IaC setup
+.github/            CONTRIBUTING, SECURITY, PR template, Renovate
+.config/            Linter & scanner configs (dot-config)
 ansible/            Bootstrap, smoke test, pre-destroy playbooks
 scripts/            Version bump
 docs/               Architecture, ADRs, diagrams
@@ -147,4 +149,4 @@ docs/               Architecture, ADRs, diagrams
 | `release/x.y.z` | `develop` | `main` (merge commit) |
 | `hotfix/x.y.z` | `main` | `main` (merge commit) |
 
-Merge into `main` -> tag, GitHub Release, images promoted, back-merge PR. Details: [CONTRIBUTING](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [ADRs](docs/adr/) · [Security](SECURITY.md)
+Merge into `main` -> tag, GitHub Release, images promoted, back-merge PR. Details: [CONTRIBUTING](.github/CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [ADRs](docs/adr/) · [Security](.github/SECURITY.md)

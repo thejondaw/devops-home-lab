@@ -18,11 +18,11 @@ DevSecOps pipeline with two rules:
 | --- | --- | --- | --- | :---: |
 | Secrets | gitleaks | whole git history | `.gitleaksignore` | ✅ |
 | Secrets | Trivy, GitHub push protection | current files, every push | - | ✅ |
-| IaC | Checkov | Terraform, Helm, Dockerfiles, GitHub Actions | `.checkov.yaml` | ✅ |
-| IaC | Trivy config (tfsec successor) | Terraform, Helm, Dockerfiles | `.trivyignore.yaml` | ✅ |
+| IaC | Checkov | Terraform, Helm, Dockerfiles, GitHub Actions | `.config/checkov.yaml` | ✅ |
+| IaC | Trivy config (tfsec successor) | Terraform, Helm, Dockerfiles | `.config/trivyignore.yaml` | ✅ |
 | IaC | TFLint, `terraform test` | Terraform | - | ✅ |
-| Kubernetes | kubeconform, kube-linter | rendered Helm charts | `.kube-linter.yaml` | ✅ |
-| Dockerfile | hadolint | Dockerfiles | `.hadolint.yaml` | ✅ |
+| Kubernetes | kubeconform, kube-linter | rendered Helm charts | `.config/kube-linter.yaml` | ✅ |
+| Dockerfile | hadolint | Dockerfiles | `.config/hadolint.yaml` | ✅ |
 | Pipeline | actionlint, zizmor | GitHub Actions | - | ✅ |
 | Posture | OpenSSF Scorecard | repository settings & practices | - | report |
 | SAST | CodeQL, Semgrep, SonarQube | application code | - | report |
