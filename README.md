@@ -32,7 +32,7 @@ make up
 
 ### AWS
 
-~$0.20/hour running, $0 destroyed.
+~$0.22/hour running (HPA burst up to ~$0.27), $0 destroyed.
 
 1. Install `aws`, `terraform`, `terragrunt`, `gh`, Python 3.13 (Ansible - `make` installs it into `.venv`).
 
@@ -108,7 +108,7 @@ terraform/modules/  Tested modules
 terraform/live/     Terragrunt: root.hcl + global + prod/<layer>
 .github/workflows/  CI, release, infrastructure
 .github/actions/    Shared tool installer
-ansible/            Bootstrap & smoke test playbooks
+ansible/            Bootstrap, smoke test, pre-destroy playbooks
 scripts/            Version bump
 docs/               Architecture, ADRs, diagrams
 ```
@@ -122,6 +122,8 @@ docs/               Architecture, ADRs, diagrams
 | Ansible | AWS bootstrap, live smoke test | make, Infrastructure workflow |
 | ArgoCD | Deploys charts from `main` | Terraform (platform layer) |
 | Helm | App packaging | ArgoCD |
+| Karpenter | Spot nodes for app pods, consolidation, interruption handling | Terraform (platform layer) |
+| HPA | App replicas 2-6 on CPU | Helm charts |
 | External Secrets | RDS password -> Kubernetes Secret | ArgoCD |
 | GHCR | Images, provenance, SBOM | CI, Release workflow |
 | gitleaks, Trivy, Checkov, TFLint | Secrets & IaC - block | CI |

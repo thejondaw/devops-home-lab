@@ -1,5 +1,15 @@
-# 2+ - SPOT node can vanish any time
+# 2+ - SPOT node can vanish any time. Ignored with autoscaling
 replicaCount: 2
+
+# HPA on CPU requests. Pods > node room -> Karpenter adds spot node
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+# AWS: Karpenter NodePool, set by ArgoCD root app (Terraform). Empty = any node (local)
+nodeSelector: {}
 
 podDisruptionBudget:
   enabled: true

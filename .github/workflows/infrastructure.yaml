@@ -83,6 +83,23 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
 
+      - name: Setup Python
+        if: inputs.action != 'plan'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13" # ansible-core 2.22 needs >= 3.13
+
+      - name: Install Ansible
+        if: inputs.action != 'plan'
+        run: |
+          pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
+          ansible-galaxy collection install -r ansible/requirements.yml
+
+      # Karpenter nodes NOT in state - else VPC delete hangs
+      - name: Remove Karpenter nodes
+        if: inputs.action == 'destroy'
+        run: ansible-playbook ansible/pre-destroy.yml
+
       # Plan on empty env: next layers use mock_outputs (terragrunt.hcl)
       - name: Terragrunt ${{ inputs.action }}
         run: |
@@ -112,18 +129,9 @@ jobs:
           EOF
 
       # Site, ArgoCD, lockdown. Read ONLY - fails job, env stays for debugging
-      - name: Setup Python
-        if: inputs.action == 'apply'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13" # ansible-core 2.22 needs >= 3.13
-
       - name: Smoke test
         if: inputs.action == 'apply'
-        run: |
-          pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
-          ansible-galaxy collection install -r ansible/requirements.yml
-          ansible-playbook ansible/smoke.yml
+        run: ansible-playbook ansible/smoke.yml
 
   nightly-destroy:
     name: Nightly destroy
@@ -172,6 +180,22 @@ jobs:
           binary: terragrunt
           url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/terragrunt_linux_amd64
           checksums-url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/SHA256SUMS
+
+      - name: Setup Python
+        if: steps.check.outputs.up == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13" # ansible-core 2.22 needs >= 3.13
+
+      - name: Install Ansible
+        if: steps.check.outputs.up == 'true'
+        run: |
+          pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
+          ansible-galaxy collection install -r ansible/requirements.yml
+
+      - name: Remove Karpenter nodes
+        if: steps.check.outputs.up == 'true'
+        run: ansible-playbook ansible/pre-destroy.yml
 
       - name: Terragrunt destroy
         if: steps.check.outputs.up == 'true'
