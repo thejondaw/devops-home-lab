@@ -302,7 +302,7 @@ jobs:
           cosign-release: v${{ env.COSIGN_VERSION }}
 
       # Keyless: identity = this workflow @ branch (Fulcio cert), logged in Rekor. Kyverno admits ONLY release/hotfix identity (ADR-0012)
-      # Classic .sig format - verified by Kyverno for years. Verify: cosign verify <image> --certificate-identity-regexp ... --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      # Classic .sig format - verified by Kyverno for years. Verify: cosign verify <image> --new-bundle-format=false --certificate-identity-regexp ... --certificate-oidc-issuer https://token.actions.githubusercontent.com
       - name: Sign image
         if: steps.tag.outputs.tag != ''
         env:
