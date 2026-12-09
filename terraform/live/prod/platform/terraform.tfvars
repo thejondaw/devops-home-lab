@@ -1,7 +1,3 @@
-region = "us-east-2"
-
-environment = "prod"
-
 # Public & free - NO pull secret
 image_registry = "ghcr.io/thejondaw/devops-home-lab"
 

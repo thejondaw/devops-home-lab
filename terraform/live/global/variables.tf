@@ -1,8 +1,3 @@
-variable "region" {
-  description = "AWS Region"
-  type        = string
-}
-
 variable "state_bucket" {
   description = "Name of the existing S3 bucket for terraform state"
   type        = string

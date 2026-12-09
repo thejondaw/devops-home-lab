@@ -12,6 +12,8 @@ env:
   TF_VERSION: 1.15.3
   # renovate: datasource=github-releases depName=terraform-linters/tflint
   TFLINT_VERSION: v0.61.0
+  # renovate: datasource=github-releases depName=gruntwork-io/terragrunt
+  TG_VERSION: 1.2.4
   TF_IN_AUTOMATION: "true"
   TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform.d/plugin-cache
 
@@ -90,10 +92,27 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
+      - name: Setup Terragrunt
+        uses: ./.github/actions/install-tool
+        with:
+          binary: terragrunt
+          url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/terragrunt_linux_amd64
+          checksums-url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/SHA256SUMS
+
+      # Parse root.hcl & units, dependency graph. NO AWS - mock outputs
+      - name: Terragrunt format & config
+        env:
+          TF_STATE_BUCKET: ci-no-backend
+        run: |
+          terragrunt hcl fmt --check --diff --working-dir terraform/live
+          terragrunt hcl validate --working-dir terraform/live
+          terragrunt dag graph --working-dir terraform/live
+
+      # Plain Terraform - backend & AWS provider NOT generated, NO cloud access
       - name: Validate root modules
         run: |
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
-          for dir in $(find terraform/live -name backend.tf -printf '%h\n' | sort); do
+          for dir in $(find terraform/live -name terragrunt.hcl -printf '%h\n' | sort); do
             echo "::group::$dir"
             terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
             terraform -chdir="$dir" validate

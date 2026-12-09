@@ -16,7 +16,7 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: check
-check: app-lint app-test tf-fmt tf-lint tf-test helm-lint security ## Run all checks (without integration & e2e)
+check: app-lint app-test tf-fmt tf-lint tf-test tf-live helm-lint security ## Run all checks (without integration & e2e)
 
 # Applications
 
@@ -56,8 +56,9 @@ app-build: ## Build Docker images (devops-home-lab/<app>:local)
 # Terraform
 
 .PHONY: tf-fmt
-tf-fmt: ## Format Terraform code
+tf-fmt: ## Format Terraform & Terragrunt code
 	terraform fmt -recursive terraform
+	terragrunt hcl fmt --working-dir terraform/live
 
 .PHONY: tf-lint
 tf-lint: ## TFLint
@@ -72,6 +73,21 @@ tf-test: ## Validate & test modules (mocked providers, no AWS access needed)
 		terraform -chdir=terraform/modules/$$module validate; \
 		terraform -chdir=terraform/modules/$$module test; \
 	done
+
+.PHONY: tf-live
+tf-live: ## Terragrunt config & live roots (NO AWS - mock outputs, no backend)
+	TF_STATE_BUCKET=local-no-backend terragrunt hcl validate --working-dir terraform/live
+	@for dir in $$(find terraform/live -name terragrunt.hcl -not -path '*/.terragrunt-cache/*' -printf '%h\n' | sort); do \
+		echo "== $$dir"; \
+		terraform -chdir=$$dir init -backend=false -input=false -lockfile=readonly > /dev/null; \
+		terraform -chdir=$$dir validate; \
+	done
+
+# Read-only, NO state lock. Empty env - next layers plan on mock outputs
+.PHONY: plan
+plan: ## Plan ALL prod layers (AWS credentials, TF_STATE_BUCKET)
+	@[ -n "$${TF_STATE_BUCKET:-}" ] || { echo "Set TF_STATE_BUCKET (bucket from make bootstrap)"; exit 1; }
+	terragrunt run --all --non-interactive --working-dir terraform/live/prod -- plan -lock=false
 
 # Security
 

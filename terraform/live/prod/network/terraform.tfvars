@@ -1,7 +1,3 @@
-region = "us-east-2"
-
-environment = "prod"
-
 # One subnet per tier in each AZ
 vpc_configuration = {
   cidr = "10.0.0.0/16"

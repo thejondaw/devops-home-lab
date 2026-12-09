@@ -1,5 +1,3 @@
-region = "us-east-2"
-
-# NOT in Git, set by make bootstrap: alert_email, state_bucket, github_oidc_subject_prefix
+# NOT in Git, set by make bootstrap: alert_email, github_oidc_subject_prefix (state_bucket - terragrunt.hcl)
 
 budget_limit = "150"
