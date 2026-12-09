@@ -127,6 +127,24 @@
             fail_msg: "App pods on non-Karpenter nodes: {{ pod_node_names | difference(karpenter_node_names) }}"
             quiet: true
 
+        # ===== Runtime detection (ADR-0013) ===== #
+
+        # Every node watched - incl. fresh Karpenter nodes (NO taints on app or system nodes)
+        - name: Falco runs on every node
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: apps/v1
+            kind: DaemonSet
+            namespace: falco
+            name: falco
+          register: falco
+          until: >-
+            falco.resources | length == 1
+            and falco.resources[0].status.desiredNumberScheduled | default(0) > 0
+            and falco.resources[0].status.numberReady | default(0) == falco.resources[0].status.desiredNumberScheduled
+          retries: 30
+          delay: 10
+
         # ===== Admission: ONLY our signed images (ADR-0012) ===== #
 
         # Server-side dry run - admission runs, NOTHING stored. Pod passes PSS restricted - else PSS rejects first

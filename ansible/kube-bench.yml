@@ -1,0 +1,140 @@
+# CIS EKS benchmark on a managed node (kube-bench). Report ONLY - findings NEVER fail the run
+# After apply: CI & make kube-bench. Writes kube-bench/report.json & summary.md
+- name: CIS benchmark (kube-bench)
+  hosts: localhost
+  gather_facts: false
+  vars:
+    stack: prod
+    region: us-east-2
+    live_dir: "{{ playbook_dir }}/../terraform/live/{{ stack }}"
+    report_dir: "{{ playbook_dir }}/../kube-bench"
+    # Upstream job-eks.yaml, pinned. Bottlerocket (Karpenter) has NO kubelet files kube-bench reads - managed AL2023 node ONLY
+    image: docker.io/aquasec/kube-bench:v0.16.0@sha256:75506f222d1eb6ce2a751a5533bdc0a3b54c898e2e49e7751d0ee22cfb862679
+    benchmark: eks-1.8.0
+    job_namespace: kube-system # hostPID & hostPath - NOT allowed in PSS restricted namespaces
+
+  tasks:
+    - name: Read cluster name
+      ansible.builtin.command:
+        argv: [terragrunt, output, --non-interactive, --log-level, error, -raw, cluster_name]
+        chdir: "{{ live_dir }}/eks"
+      register: cluster
+      changed_when: false
+      check_mode: false
+
+    - name: Temp kubeconfig
+      ansible.builtin.tempfile:
+        suffix: .kubeconfig
+      register: kubeconfig
+      changed_when: false
+
+    - name: Benchmark
+      block:
+        - name: Write kubeconfig
+          ansible.builtin.command: >-
+            aws eks update-kubeconfig --name {{ cluster.stdout }} --region {{ region }} --kubeconfig {{ kubeconfig.path }}
+          changed_when: false
+
+        - name: Run kube-bench job
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig.path }}"
+            state: present
+            wait: true
+            wait_condition:
+              type: Complete
+              status: "True"
+            wait_timeout: 300
+            definition:
+              apiVersion: batch/v1
+              kind: Job
+              metadata:
+                name: kube-bench
+                namespace: "{{ job_namespace }}"
+              spec:
+                backoffLimit: 0
+                ttlSecondsAfterFinished: 600 # Cleanup even if this play dies
+                template:
+                  spec:
+                    hostPID: true
+                    restartPolicy: Never
+                    affinity:
+                      nodeAffinity:
+                        requiredDuringSchedulingIgnoredDuringExecution:
+                          nodeSelectorTerms:
+                            - matchExpressions:
+                                - key: eks.amazonaws.com/nodegroup
+                                  operator: Exists
+                    containers:
+                      - name: kube-bench
+                        image: "{{ image }}"
+                        command: [kube-bench, run, --targets, "node,policies,managedservices,controlplane", --benchmark, "{{ benchmark }}", --json]
+                        volumeMounts:
+                          - { name: var-lib-kubelet, mountPath: /var/lib/kubelet, readOnly: true }
+                          - { name: etc-systemd, mountPath: /etc/systemd, readOnly: true }
+                          - { name: etc-kubernetes, mountPath: /etc/kubernetes, readOnly: true }
+                    volumes:
+                      - { name: var-lib-kubelet, hostPath: { path: /var/lib/kubelet } }
+                      - { name: etc-systemd, hostPath: { path: /etc/systemd } }
+                      - { name: etc-kubernetes, hostPath: { path: /etc/kubernetes } }
+
+        - name: Read results
+          kubernetes.core.k8s_log:
+            kubeconfig: "{{ kubeconfig.path }}"
+            namespace: "{{ job_namespace }}"
+            label_selectors: [job-name=kube-bench]
+          register: bench
+
+        - name: Report directory
+          ansible.builtin.file:
+            path: "{{ report_dir }}"
+            state: directory
+            mode: "0755"
+
+        - name: Write report
+          vars:
+            report: "{{ bench.log_lines | select('match', '^\\{') | last | from_json }}" # stderr warnings share the log
+            failed: >-
+              {{ report.Controls | map(attribute='tests') | flatten | map(attribute='results') | flatten
+                 | selectattr('status', '==', 'FAIL') | list }}
+          ansible.builtin.copy:
+            dest: "{{ item.dest }}"
+            content: "{{ item.content }}"
+            mode: "0644"
+          loop:
+            - dest: "{{ report_dir }}/report.json"
+              content: "{{ report | to_nice_json }}"
+            - dest: "{{ report_dir }}/summary.md"
+              content: |
+                ### kube-bench - CIS {{ benchmark }}
+                | PASS | FAIL | WARN |
+                | --- | --- | --- |
+                | {{ report.Totals.total_pass }} | {{ report.Totals.total_fail }} | {{ report.Totals.total_warn }} |
+                {% if failed %}
+
+                | FAIL | Check |
+                | --- | --- |
+                {% for r in failed %}
+                | {{ r.test_number }} | {{ r.test_desc }} |
+                {% endfor %}
+                {% endif %}
+          loop_control:
+            label: "{{ item.dest | basename }}"
+
+      always:
+        - name: Remove job
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig.path }}"
+            state: absent
+            api_version: batch/v1
+            kind: Job
+            name: kube-bench
+            namespace: "{{ job_namespace }}"
+            delete_options:
+              propagationPolicy: Background
+          failed_when: false # Cluster gone or unreachable - ttlSecondsAfterFinished cleans up
+
+        - name: Remove kubeconfig
+          ansible.builtin.file:
+            path: "{{ kubeconfig.path }}"
+            state: absent
+          changed_when: false

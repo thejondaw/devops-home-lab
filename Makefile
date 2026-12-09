@@ -145,7 +145,7 @@ ansible-install: $(VENV)/.installed ## Python venv & collections for Ansible (pi
 .PHONY: ansible-lint
 ansible-lint: $(VENV)/.installed ## ansible-lint (production profile) & syntax check
 	ansible-lint ansible/
-	@for p in ansible/bootstrap.yml ansible/smoke.yml ansible/pre-destroy.yml; do $(VENV)/bin/ansible-playbook --syntax-check $$p; done
+	@for p in ansible/bootstrap.yml ansible/smoke.yml ansible/pre-destroy.yml ansible/kube-bench.yml; do $(VENV)/bin/ansible-playbook --syntax-check $$p; done
 
 .PHONY: bootstrap
 bootstrap: $(VENV)/.installed ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com
@@ -159,6 +159,11 @@ bootstrap-check: $(VENV)/.installed ## Bootstrap dry run: plan ONLY, changes not
 smoke: $(VENV)/.installed ## Live checks: site, ArgoCD, lockdown (AWS credentials, TF_STATE_BUCKET)
 	@[ -n "$${TF_STATE_BUCKET:-}" ] || { echo "Set TF_STATE_BUCKET (bucket from make bootstrap)"; exit 1; }
 	$(VENV)/bin/ansible-playbook ansible/smoke.yml
+
+.PHONY: kube-bench
+kube-bench: $(VENV)/.installed ## CIS EKS benchmark on live cluster - report in kube-bench/ (AWS credentials, TF_STATE_BUCKET)
+	@[ -n "$${TF_STATE_BUCKET:-}" ] || { echo "Set TF_STATE_BUCKET (bucket from make bootstrap)"; exit 1; }
+	$(VENV)/bin/ansible-playbook ansible/kube-bench.yml
 
 # Release
 
