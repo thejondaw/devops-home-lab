@@ -21,13 +21,14 @@ resource "helm_release" "argocd" {
 
     controller:
       replicas: 1
+      # Caches EVERY cluster resource - 256Mi OOMKilled on sync once Kyverno, Karpenter, Falco CRDs landed (~73)
       resources:
         limits:
           cpu: 200m
-          memory: 256Mi
+          memory: 768Mi
         requests:
           cpu: 100m
-          memory: 128Mi
+          memory: 256Mi
 
     redis:
       resources:
