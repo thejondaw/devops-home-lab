@@ -1,10 +1,3 @@
-# Variable - AWS Region
-variable "region" {
-  description = "AWS Region"
-  type        = string
-}
-
-# Variable - Environment
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -15,15 +8,7 @@ variable "environment" {
   }
 }
 
-# Variable - S3 Bucket - Terraform State
-variable "state_bucket" {
-  description = "S3 bucket with terraform state of other components"
-  type        = string
-}
 
-# ============== DATABASE CONFIGURATION ============== #
-
-# Variable - Database Configuration
 variable "db_configuration" {
   description = "Database configuration settings (see modules/database for all options)"
   type = object({
@@ -36,4 +21,21 @@ variable "db_configuration" {
     backup_retention_period = optional(number, 7)
     deletion_protection     = optional(bool, false)
   })
+}
+
+# From dependencies (terragrunt.hcl)
+
+variable "vpc_id" {
+  description = "VPC ID (network)"
+  type        = string
+}
+
+variable "subnet_ids" {
+  description = "Database subnets (network)"
+  type        = list(string)
+}
+
+variable "cluster_security_group_id" {
+  description = "EKS cluster security group - ONLY source allowed to DB (eks)"
+  type        = string
 }

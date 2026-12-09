@@ -3,10 +3,11 @@
 mock_provider "aws" {}
 
 variables {
-  cluster_name         = "devops-lab-test"
-  cluster_subnet_ids   = ["subnet-1", "subnet-2"]
-  node_subnet_ids      = ["subnet-1", "subnet-2"]
-  admin_principal_arns = ["arn:aws:iam::123456789012:role/github-actions-role"]
+  cluster_name          = "devops-home-lab-test"
+  cluster_subnet_ids    = ["subnet-1", "subnet-2"]
+  node_subnet_ids       = ["subnet-1", "subnet-2"]
+  admin_principal_arns  = ["arn:aws:iam::123456789012:role/github-actions-role"]
+  viewer_principal_arns = ["arn:aws:iam::123456789012:role/ci-plan"]
   eks_configuration = {
     version        = "1.36"
     min_size       = 2
@@ -31,7 +32,6 @@ run "access" {
   }
 }
 
-# Test - Nodes are SPOT
 run "nodes" {
   command = plan
 
@@ -41,7 +41,6 @@ run "nodes" {
   }
 }
 
-# Test - Unsupported Kubernetes version is rejected
 run "bad_version" {
   command = plan
 
@@ -57,3 +56,23 @@ run "bad_version" {
 
   expect_failures = [var.eks_configuration]
 }
+
+run "viewer_read_only" {
+  command = plan
+
+  assert {
+    condition     = aws_eks_access_policy_association.viewers["arn:aws:iam::123456789012:role/ci-plan"].policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSAdminViewPolicy"
+    error_message = "CI plan role must get view policy, NOT admin."
+  }
+}
+
+run "admin_and_viewer_conflict" {
+  command = plan
+
+  variables {
+    viewer_principal_arns = ["arn:aws:iam::123456789012:role/github-actions-role"]
+  }
+
+  expect_failures = [var.viewer_principal_arns]
+}
+

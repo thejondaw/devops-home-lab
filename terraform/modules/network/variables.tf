@@ -1,12 +1,8 @@
-# Variable - Name Prefix
 variable "name" {
-  description = "Name prefix for all resources (e.g. devops-lab-prod)"
+  description = "Name prefix for all resources (e.g. devops-home-lab-prod)"
   type        = string
 }
 
-# ===================== NETWORK ====================== #
-
-# Variable - VPC & Subnets
 variable "vpc_configuration" {
   description = "VPC CIDR, AZs & subnet CIDRs per tier (one subnet per AZ, same order as azs)"
   type = object({
@@ -37,9 +33,6 @@ variable "vpc_configuration" {
   }
 }
 
-# ===================== NAT ========================== #
-
-# Variable - NAT Instance Type
 variable "nat_instance_type" {
   description = "Instance type for fck-nat NAT instance"
   type        = string

@@ -1,0 +1,194 @@
+# One-time AWS setup: state bucket, global layer (CI role, alerts, budget), repo variables. Safe to re-run
+# make bootstrap ALERT_EMAIL=you@example.com | make bootstrap-check (plan ONLY, changes nothing)
+- name: Bootstrap AWS account
+  hosts: localhost
+  gather_facts: false
+  vars:
+    region: us-east-2 # Same as terraform/live/root.hcl
+    global_dir: "{{ playbook_dir }}/../terraform/live/global"
+    alert_email: "{{ lookup('env', 'ALERT_EMAIL') }}" # NOT in Git, NOT in logs
+
+  tasks:
+    - name: Check tools
+      ansible.builtin.command: "{{ item }} --version"
+      loop: [aws, terraform, terragrunt, gh]
+      changed_when: false
+      check_mode: false
+
+    - name: Check GitHub login
+      ansible.builtin.command: gh auth status
+      changed_when: false
+      check_mode: false
+
+    - name: Read AWS identity
+      amazon.aws.aws_caller_info:
+      register: caller
+
+    - name: Refuse root user
+      ansible.builtin.assert:
+        that: not caller.arn.endswith(':root')
+        fail_msg: Root user NOT allowed - use IAM user (README)
+        quiet: true
+
+    - name: Read repository & OIDC subject
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - gh repo view --json nameWithOwner --jq .nameWithOwner
+        # Immutable: repo:<owner>@<id>/<repo>@<id>. Empty = default repo:<owner>/<repo>
+        - gh api repos/{owner}/{repo}/actions/oidc/customization/sub --jq '.sub_claim_prefix // empty'
+      register: github
+      changed_when: false
+      check_mode: false
+
+    - name: Set facts
+      ansible.builtin.set_fact:
+        repo: "{{ github.results[0].stdout }}"
+        oidc_prefix: "{{ github.results[1].stdout or 'repo:' ~ github.results[0].stdout }}"
+        bucket: "devops-home-lab-tfstate-{{ caller.account }}"
+
+    # Before FIRST state write - global layer owns these settings later
+    - name: State bucket
+      amazon.aws.s3_bucket:
+        name: "{{ bucket }}"
+        region: "{{ region }}"
+        versioning: true
+        encryption: AES256
+        public_access:
+          block_public_acls: true
+          ignore_public_acls: true
+          block_public_policy: true
+          restrict_public_buckets: true
+
+    # Re-run without ALERT_EMAIL keeps existing subscription
+    - name: Read existing alert email
+      when: not alert_email
+      ansible.builtin.command: >-
+        aws sns list-subscriptions-by-topic --region {{ region }}
+        --topic-arn arn:aws:sns:{{ region }}:{{ caller.account }}:devops-home-lab-alerts
+        --query "Subscriptions[?Protocol=='email'].Endpoint | [0]" --output text
+      register: existing_email
+      changed_when: false
+      failed_when: false # NO topic yet
+      check_mode: false
+      no_log: true
+
+    - name: Pick alert email
+      ansible.builtin.set_fact:
+        email: "{{ alert_email or (existing_email.stdout | default('') | regex_replace('^None$', '')) }}"
+      no_log: true
+
+    - name: Warn - NO email
+      when: not email
+      ansible.builtin.debug:
+        msg: No ALERT_EMAIL - NO email alerts & NO budget
+
+    # -detailed-exitcode: 0 no changes, 2 changes. Lock skipped in check mode - read ONLY
+    - name: Plan global layer
+      ansible.builtin.command:
+        argv: >-
+          {{ ['terragrunt', 'plan', '--non-interactive', '--tf-forward-stdout', '-no-color', '-detailed-exitcode']
+             + (['-lock=false'] if ansible_check_mode else ['-out=bootstrap.tfplan']) }}
+        chdir: "{{ global_dir }}"
+      environment: &tg_env
+        TF_STATE_BUCKET: "{{ bucket }}"
+        TF_VAR_github_oidc_subject_prefix: "{{ oidc_prefix }}"
+        TF_VAR_alert_email: "{{ email }}"
+      register: plan
+      changed_when: plan.rc == 2
+      failed_when: plan.rc not in [0, 2]
+      check_mode: false
+
+    - name: Show plan
+      ansible.builtin.debug:
+        msg: "{{ plan.stdout_lines | select('search', '^  # [a-z]|^Plan:|^No changes') | list }}"
+
+    - name: Confirm apply
+      when: plan.rc == 2 and not ansible_check_mode
+      ansible.builtin.pause:
+        prompt: Review plan above. Replacements (must be replaced) recreate resources. Type yes to apply
+      register: confirm
+
+    - name: Stop - NOT confirmed
+      when: confirm is not skipped and confirm.user_input != 'yes'
+      ansible.builtin.fail:
+        msg: Apply cancelled
+
+    - name: Apply global layer
+      when: plan.rc == 2
+      ansible.builtin.command:
+        argv: [terragrunt, apply, --non-interactive, --tf-forward-stdout, -no-color, bootstrap.tfplan]
+        chdir: "{{ global_dir }}"
+      environment: *tg_env
+      changed_when: true
+
+    - name: Read CI roles
+      ansible.builtin.command:
+        argv: [terragrunt, output, --non-interactive, --log-level, error, -json, ci_role_arns]
+        chdir: "{{ global_dir }}"
+      environment:
+        TF_STATE_BUCKET: "{{ bucket }}"
+      register: roles_out
+      changed_when: false
+      check_mode: false
+      failed_when: false # Check mode on new account - NO state yet
+
+    - name: Set CI roles
+      ansible.builtin.set_fact:
+        ci_roles: "{{ roles_out.stdout | from_json if roles_out.rc == 0 and roles_out.stdout else {} }}"
+
+    - name: Read repository variables
+      ansible.builtin.command: gh variable list --repo {{ repo }} --json name,value
+      register: current_vars
+      changed_when: false
+      check_mode: false
+
+    # Set ONLY when different - re-run shows NO changes
+    - name: Set repository variables
+      vars:
+        current: "{{ current_vars.stdout | from_json | items2dict(key_name='name', value_name='value') }}"
+        wanted:
+          AWS_APPLY_ROLE_ARN: "{{ ci_roles.apply | default('') }}"
+          AWS_PLAN_ROLE_ARN: "{{ ci_roles.plan | default('') }}"
+          AWS_AUDIT_ROLE_ARN: "{{ ci_roles.audit | default('') }}"
+          TF_STATE_BUCKET: "{{ bucket }}"
+          ADMIN_PRINCIPAL_ARNS: "{{ [caller.arn] | to_json }}" # kubectl access to EKS for whoever runs bootstrap
+      when: ci_roles | length > 0 and current[item.key] | default('') != item.value
+      ansible.builtin.command:
+        argv: [gh, variable, set, "{{ item.key }}", --repo, "{{ repo }}", --body, "{{ item.value }}"]
+      loop: "{{ wanted | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      changed_when: true
+
+    # Single admin role before ADR-0010 - stale ARN must NOT be used by mistake
+    - name: Remove old AWS_ROLE_ARN
+      when: ci_roles | length > 0 and 'AWS_ROLE_ARN' in (current_vars.stdout | from_json | map(attribute='name'))
+      ansible.builtin.command: gh variable delete AWS_ROLE_ARN --repo {{ repo }}
+      changed_when: true
+
+    # Nightly destroy assumes apply role ONLY via this environment - develop branch ONLY, NO reviewers (cron)
+    - name: Read nightly environment
+      ansible.builtin.command: gh api repos/{{ repo }}/environments/nightly/deployment-branch-policies --jq '[.branch_policies[].name]'
+      register: nightly
+      changed_when: false
+      failed_when: false # 404 - NOT created yet
+      check_mode: false
+
+    - name: Create nightly environment
+      when: nightly.rc != 0
+      ansible.builtin.command:
+        argv: [gh, api, -X, PUT, "repos/{{ repo }}/environments/nightly", --input, "-"]
+        stdin: '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+      changed_when: true
+
+    - name: Allow ONLY develop in nightly environment
+      when: nightly.rc != 0 or 'develop' not in (nightly.stdout | from_json)
+      ansible.builtin.command:
+        argv: [gh, api, -X, POST, "repos/{{ repo }}/environments/nightly/deployment-branch-policies", -f, name=develop, -f, type=branch]
+      changed_when: true
+
+    - name: Done
+      ansible.builtin.debug:
+        msg:
+          - "{{ 'Confirm subscription in AWS email' if email else 'No email alerts' }}"
+          - "Start: https://github.com/{{ repo }}/actions/workflows/infrastructure.yaml -> Run workflow -> apply"

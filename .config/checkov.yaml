@@ -1,8 +1,4 @@
-# Checkov - IaC security scanner (CI: .github/workflows/_security.yaml, local: make security)
-#
-# Every skipped check is a conscious decision. Reason & production alternative:
-# docs/adr/0005-cost-optimized-single-environment.md, docs/adr/0006-security-scanning.md
-# New findings are NOT skipped silently - fix them or add a reason here in a reviewed PR.
+# Checkov skips - EVERY one with reason (ADR-0005, ADR-0006). New finding: fix or add reason here
 
 framework:
   - terraform
@@ -17,9 +13,10 @@ quiet: true
 
 skip-path:
   - apps/.*/node_modules
+  - \.venv # Ansible venv & collections - third-party code
 
 skip-check:
-  # ---------- Cost (ADR-0005): lab budget, production alternative documented ----------
+  # Cost (ADR-0005)
   - CKV_AWS_157  # RDS Multi-AZ - doubles database price
   - CKV_AWS_118  # RDS enhanced monitoring - CloudWatch metrics are enough for the lab
   - CKV_AWS_353  # RDS Performance Insights - replaced by CloudWatch Database Insights
@@ -34,7 +31,7 @@ skip-check:
   - CKV_AWS_338  # Log retention 1 year - 7 days for the lab
   - CKV_AWS_37   # EKS all control plane log types - audit & authenticator are enabled
 
-  # ---------- No own domain: CloudFront default certificate, HTTP to origin ----------
+  # No domain: default CloudFront certificate, HTTP to origin
   - CKV2_AWS_42  # CloudFront custom certificate - requires domain
   - CKV_AWS_174  # CloudFront TLS 1.2 minimum - not configurable with default certificate
   - CKV_AWS_2    # ALB HTTPS listener - TLS certificate requires domain; ALB is reachable only from CloudFront
@@ -44,12 +41,12 @@ skip-check:
   - CKV_AWS_260  # ALB SG port 80 from 0.0.0.0/0 - restricted to CloudFront managed prefix list
   - CKV2_AWS_69  # RDS TLS in transit - application doesn't support TLS (ADR-0002)
 
-  # ---------- Ephemeral environment: destroyed nightly by design ----------
+  # Ephemeral - destroyed nightly
   - CKV_AWS_293  # RDS deletion protection - environment is recreated, configurable per environment
   - CKV_AWS_150  # ALB deletion protection - same
   - CKV_AWS_133  # RDS backup policy - 7 days automated backups are configured (false positive with variable)
 
-  # ---------- By design ----------
+  # By design
   - CKV_AWS_38   # EKS public endpoint 0.0.0.0/0 - GitHub-hosted runners deploy & verify (ADR-0005)
   - CKV_AWS_39   # EKS public endpoint - same
   - CKV_AWS_58   # EKS secrets encryption - EKS encrypts all Kubernetes API data with KMS by default (since 2025)
@@ -65,7 +62,7 @@ skip-check:
   - CKV_DOCKER_2 # Dockerfile HEALTHCHECK - ignored by Kubernetes, probes are defined in Helm charts
   - CKV_GHA_7    # workflow_dispatch inputs - SLSA build rule, Infrastructure workflow is not a build
 
-  # ---------- Kubernetes (Helm charts) ----------
+  # Kubernetes
   - CKV_K8S_15   # imagePullPolicy Always - tags contain sha/version and are never rebuilt, IfNotPresent is correct & saves pulls
   - CKV_K8S_21   # Default namespace - chart has no namespace, ArgoCD deploys into "app"
   - CKV_K8S_35   # Secrets as env variables - application reads DBUSER/DBPASS from env (ADR-0002)

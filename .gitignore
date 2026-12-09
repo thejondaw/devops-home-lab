@@ -10,7 +10,7 @@ junit.xml
 .env.*
 *.pem
 
-# Terraform - lock files are committed only for root modules (terraform/live/**)
+# Terraform - lock files ONLY for root modules (terraform/live)
 .terraform/
 *.tfstate
 *.tfstate.*
@@ -24,6 +24,13 @@ override.tf.json
 .terraformrc
 terraform.rc
 terraform/modules/**/.terraform.lock.hcl
+
+# Terragrunt - generated from terraform/live/root.hcl
+terraform/live/**/*_generated.tf
+.terragrunt-cache/
+
+# Ansible - make ansible-install (Python packages & collections)
+.venv/
 
 # Helm
 helm/charts/*/charts/

@@ -1,9 +1,7 @@
-# Infrastructure - apply / destroy environment layers in dependency order
-#
-# - Manual only: environment "prod" requires approval (Settings -> Environments)
-# - Nightly destroy: ephemeral environment - a forgotten cluster doesn't run (and cost) for a month
-#   Disable: repository variable NIGHTLY_DESTROY = false
-# - "global" layer (GitHub OIDC role, alerts, budget) is applied once locally by "make bootstrap" - CI role lives there
+# Infrastructure: plan | apply | destroy ALL layers - Terragrunt orders them by dependencies. Manual ONLY
+# Roles by subject (ADR-0010): plan - read-only, any branch. apply/destroy - environment prod (reviewers), nightly (develop)
+# Nightly destroy - forgotten cluster doesn't cost for a month. Off: variable NIGHTLY_DESTROY=false
+# "global" layer NOT here - make bootstrap (CI roles live there)
 name: Infrastructure
 
 on:
@@ -32,19 +30,60 @@ permissions:
 env:
   # renovate: datasource=github-releases depName=hashicorp/terraform
   TF_VERSION: 1.15.3
+  # renovate: datasource=github-releases depName=gruntwork-io/terragrunt
+  TG_VERSION: 1.2.4
+  TG_NON_INTERACTIVE: "true"
+  TG_PROVIDER_CACHE: "true" # ONE provider download for ALL layers
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
-  LAYERS: network eks database edge platform monitoring
-  # Cluster admins for local kubectl - repository variable, keeps account ID out of Git
+  # Repo variables - account ID NOT in Git
   TF_VAR_admin_principal_arns: ${{ vars.ADMIN_PRINCIPAL_ARNS || '[]' }}
-  # State bucket - created by "make bootstrap", not in Git (bucket name contains account ID)
-  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-  TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }} # root.hcl
+  ANSIBLE_CONFIG: ${{ github.workspace }}/ansible/ansible.cfg
 
 jobs:
-  terraform:
+  # NO environment - read-only role, NO approval wait
+  plan:
+    name: plan ${{ inputs.environment }}
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'plan'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC -> AWS
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - name: Check configuration
+        if: vars.AWS_PLAN_ROLE_ARN == '' || vars.TF_STATE_BUCKET == ''
+        run: |
+          echo "::error::No AWS_PLAN_ROLE_ARN / TF_STATE_BUCKET - make bootstrap"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup IaC
+        uses: ./.github/actions/setup-iac
+        with:
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      # Read ONLY role - NO state lock. Empty env: next layers use mock_outputs
+      - name: Terragrunt plan
+        run: terragrunt run --all --working-dir "terraform/live/$ENVIRONMENT" -- plan -lock=false
+
+  # Environment prod: required reviewers + main ONLY - ONLY subject the apply role trusts
+  deploy:
     name: ${{ inputs.action }} ${{ inputs.environment }}
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.action != 'plan'
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
@@ -55,9 +94,9 @@ jobs:
       ENVIRONMENT: ${{ inputs.environment }}
     steps:
       - name: Check configuration
-        if: vars.AWS_ROLE_ARN == '' || vars.TF_STATE_BUCKET == ''
+        if: vars.AWS_APPLY_ROLE_ARN == '' || vars.TF_STATE_BUCKET == ''
         run: |
-          echo "::error::Repository variables AWS_ROLE_ARN / TF_STATE_BUCKET are not set - run 'make bootstrap' once (see README)"
+          echo "::error::No AWS_APPLY_ROLE_ARN / TF_STATE_BUCKET - make bootstrap"
           exit 1
 
       - name: Checkout
@@ -65,43 +104,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - name: Setup IaC
+        uses: ./.github/actions/setup-iac
         with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          ansible: "true"
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+          role-duration-seconds: 7200 # Apply ~40 min - token must outlive it
 
-      - name: Terraform ${{ inputs.action }}
-        run: |
-          layers="$LAYERS"
-          # Destroy - reverse order (platform removes ArgoCD apps before EKS is gone)
-          [ "$ACTION" = destroy ] && layers=$(echo "$LAYERS" | tr ' ' '\n' | tac | tr '\n' ' ')
+      # Karpenter nodes NOT in state - else VPC delete hangs
+      - name: Remove Karpenter nodes
+        if: inputs.action == 'destroy'
+        run: ansible-playbook ansible/pre-destroy.yml
 
-          for layer in $layers; do
-            dir="terraform/live/$ENVIRONMENT/$layer"
-            echo "::group::$ACTION $layer"
-            terraform -chdir="$dir" init -backend-config="bucket=$TF_STATE_BUCKET"
-            case "$ACTION" in
-              # Plan of next layers needs outputs of previous ones - plan stops at first layer with changes
-              plan)    terraform -chdir="$dir" plan -detailed-exitcode -lock=false && rc=0 || rc=$?
-                       [ "$rc" -eq 1 ] && exit 1
-                       [ "$rc" -eq 2 ] && { echo "::notice::$layer has changes - next layers are not planned"; echo "::endgroup::"; break; } ;;
-              apply)   terraform -chdir="$dir" apply -auto-approve ;;
-              destroy) terraform -chdir="$dir" destroy -auto-approve ;;
-            esac
-            echo "::endgroup::"
-          done
+      - name: Terragrunt ${{ inputs.action }}
+        run: terragrunt run --all --working-dir "terraform/live/$ENVIRONMENT" -- "$ACTION"
 
       - name: Access summary
         if: inputs.action == 'apply'
         run: |
-          out() { terraform -chdir="terraform/live/$ENVIRONMENT/$1" output -raw "$2"; }
+          out() { terragrunt output --working-dir "terraform/live/$ENVIRONMENT/$1" -raw "$2"; }
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Environment $ENVIRONMENT is up
 
@@ -119,10 +147,16 @@ jobs:
           Destroy when done: Actions -> Infrastructure -> destroy (or nightly at 08:00 UTC)
           EOF
 
+      # Site, ArgoCD, lockdown. Read ONLY - fails job, env stays for debugging
+      - name: Smoke test
+        if: inputs.action == 'apply'
+        run: ansible-playbook ansible/smoke.yml
+
   nightly-destroy:
     name: Nightly destroy
-    if: github.event_name == 'schedule' && vars.AWS_ROLE_ARN != '' && vars.TF_STATE_BUCKET != '' && vars.NIGHTLY_DESTROY != 'false'
+    if: github.event_name == 'schedule' && vars.AWS_APPLY_ROLE_ARN != '' && vars.TF_STATE_BUCKET != '' && vars.NIGHTLY_DESTROY != 'false'
     runs-on: ubuntu-latest
+    environment: nightly # develop ONLY, NO reviewers - cron can NOT wait for approval
     permissions:
       contents: read
       id-token: write # OIDC -> AWS
@@ -132,17 +166,19 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+          role-duration-seconds: 7200
 
       - name: Check if environment is up
         id: check
         run: |
-          if aws ec2 describe-vpcs --filters "Name=tag:Project,Values=devops-lab" "Name=tag:Environment,Values=$ENVIRONMENT" \
-               --query 'length(Vpcs)' --output text | grep -qv '^0$'; then
+          vpcs=$(aws ec2 describe-vpcs --filters "Name=tag:Project,Values=devops-home-lab" "Name=tag:Environment,Values=$ENVIRONMENT" \
+                   --query 'length(Vpcs)' --output text)
+          if [ "$vpcs" != 0 ]; then
             echo "up=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Environment $ENVIRONMENT is down - nothing to destroy"
+            echo "$ENVIRONMENT is down - nothing to destroy"
           fi
 
       - name: Checkout
@@ -151,20 +187,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Terraform
+      - name: Setup IaC
         if: steps.check.outputs.up == 'true'
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        uses: ./.github/actions/setup-iac
         with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          ansible: "true"
 
-      - name: Terraform destroy
+      - name: Remove Karpenter nodes
         if: steps.check.outputs.up == 'true'
-        run: |
-          for layer in $(echo "$LAYERS" | tr ' ' '\n' | tac); do
-            dir="terraform/live/$ENVIRONMENT/$layer"
-            echo "::group::destroy $layer"
-            terraform -chdir="$dir" init -backend-config="bucket=$TF_STATE_BUCKET"
-            terraform -chdir="$dir" destroy -auto-approve
-            echo "::endgroup::"
-          done
+        run: ansible-playbook ansible/pre-destroy.yml
+
+      - name: Terragrunt destroy
+        if: steps.check.outputs.up == 'true'
+        run: terragrunt run --all --working-dir "terraform/live/$ENVIRONMENT" -- destroy

@@ -1,32 +1,23 @@
-# Variable - Name Prefix
 variable "name" {
-  description = "Name prefix for all resources (e.g. devops-lab-prod)"
+  description = "Name prefix for all resources (e.g. devops-home-lab-prod)"
   type        = string
 }
 
-# ===================== NETWORK ====================== #
-
-# Variable - VPC ID
 variable "vpc_id" {
   description = "VPC ID for database security group"
   type        = string
 }
 
-# Variable - Subnets
 variable "subnet_ids" {
   description = "Private subnets for DB subnet group (at least 2 AZs)"
   type        = list(string)
 }
 
-# Variable - Allowed Security Groups
 variable "allowed_security_group_ids" {
   description = "Security groups allowed to connect to the database (e.g. EKS cluster SG)"
   type        = list(string)
 }
 
-# ============== DATABASE CONFIGURATION ============== #
-
-# Variable - Database Configuration
 variable "db_configuration" {
   description = "Database configuration settings"
   type = object({

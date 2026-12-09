@@ -1,10 +1,3 @@
-# Variable - AWS Region
-variable "region" {
-  description = "AWS Region"
-  type        = string
-}
-
-# Variable - Environment
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -15,17 +8,34 @@ variable "environment" {
   }
 }
 
-# Variable - S3 Bucket - Terraform State
-variable "state_bucket" {
-  description = "S3 bucket with terraform state of other components"
-  type        = string
-}
 
-# ===================== ALARMS ======================= #
-
-# Variable - Alarm Thresholds (empty = module defaults)
 variable "thresholds" {
   description = "CloudWatch alarm thresholds (see modules/monitoring for defaults)"
   type        = map(number)
   default     = {}
+}
+
+# From dependencies (terragrunt.hcl)
+
+variable "sns_topic_arn" {
+  description = "Alerts topic (global)"
+  type        = string
+}
+
+variable "cluster_name" {
+  description = "EKS cluster name (eks)"
+  type        = string
+}
+
+variable "db_identifier" {
+  description = "RDS instance identifier (database)"
+  type        = string
+}
+
+variable "alb" {
+  description = "ALB & target group ARN suffixes - CloudWatch dimensions (edge)"
+  type = object({
+    arn_suffix              = string
+    target_group_arn_suffix = string
+  })
 }

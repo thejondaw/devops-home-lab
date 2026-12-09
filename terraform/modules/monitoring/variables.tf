@@ -1,37 +1,29 @@
-# Variable - Name Prefix
 variable "name" {
-  description = "Name prefix for alarms (e.g. devops-lab-prod)"
+  description = "Name prefix for alarms (e.g. devops-home-lab-prod)"
   type        = string
 }
 
-# Variable - SNS Topic
 variable "sns_topic_arn" {
   description = "SNS topic for alarm & recovery notifications"
   type        = string
 }
 
-# ===================== TARGETS ====================== #
-
-# Variable - EKS Cluster
 variable "cluster_name" {
   description = "EKS cluster name (Container Insights metrics)"
   type        = string
 }
 
-# Variable - Application Namespace
 variable "app_namespace" {
   description = "Kubernetes namespace with application pods"
   type        = string
   default     = "app"
 }
 
-# Variable - RDS Instance
 variable "db_identifier" {
   description = "RDS instance identifier"
   type        = string
 }
 
-# Variable - ALB & Target Group
 variable "alb" {
   description = "ALB & target group ARN suffixes (CloudWatch dimensions)"
   type = object({
@@ -40,9 +32,6 @@ variable "alb" {
   })
 }
 
-# =================== THRESHOLDS ===================== #
-
-# Variable - Thresholds
 variable "thresholds" {
   description = "Alarm thresholds"
   type = object({

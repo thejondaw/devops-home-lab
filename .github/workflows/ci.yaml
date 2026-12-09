@@ -1,9 +1,5 @@
-# CI - single entrypoint for all checks
-#
-# - Runs on every pull request & on push to long-lived branches
-# - Detects what changed & runs only relevant pipelines (apps, Helm, Terraform)
-# - "CI OK" job aggregates all results - it is the only required status check in branch rulesets
-#   (path filters on required checks leave PRs "waiting" forever - aggregation avoids that)
+# CI - ONLY entrypoint for checks. Runs pipelines whose paths changed
+# "CI OK" is the ONLY required check - path-filtered required checks hang forever
 name: CI
 
 on:
@@ -28,6 +24,7 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       helm: ${{ steps.filter.outputs.helm }}
       terraform: ${{ steps.filter.outputs.terraform }}
+      ansible: ${{ steps.filter.outputs.ansible }}
       iac: ${{ steps.filter.outputs.iac }}
       dockerfile: ${{ steps.filter.outputs.dockerfile }}
       workflows: ${{ steps.filter.outputs.workflows }}
@@ -46,11 +43,11 @@ jobs:
           BRANCH: ${{ github.head_ref || github.ref_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # Everything: manual run, release/hotfix branches (release candidate = all images), new branch
+          # ALL: manual run, release/hotfix (all images), new branch
           if [[ "$EVENT" == "workflow_dispatch" || "$BRANCH" == release/* || "$BRANCH" == hotfix/* \
                 || -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$BASE_SHA" 2>/dev/null; then
             echo "Running all pipelines"
-            for key in api web helm terraform iac dockerfile workflows sast; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            for key in api web helm terraform ansible iac dockerfile workflows sast; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
 
@@ -62,10 +59,11 @@ jobs:
             echo "api=$(match '^apps/api/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "web=$(match '^apps/web/|^docker-compose\.yaml$|^\.github/workflows/(ci|_app)\.yaml$')"
             echo "helm=$(match '^helm/|^k8s/|^\.github/workflows/(ci|_helm)\.yaml$')"
-            echo "terraform=$(match '^terraform/|^\.tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
-            # Security scanners - only when their scope changed (secret scans always run)
-            echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.checkov\.yaml$|^\.trivyignore\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
-            echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^\.hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
+            echo "terraform=$(match '^terraform/|^\.config/tflint\.hcl$|^\.github/workflows/(ci|_terraform)\.yaml$')"
+            echo "ansible=$(match '^ansible/|^\.config/ansible-lint\.yml$|^\.github/workflows/(ci|_ansible)\.yaml$')"
+            # Scanners ONLY for changed scope. Secret scans ALWAYS run
+            echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.config/(checkov|trivyignore)\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
+            echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^\.config/hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
             echo "workflows=$(match '^\.github/workflows/|^\.github/actions/|^scripts/')"
             echo "sast=$(match '^apps/[^/]+/src/|^\.github/workflows/(ci|_security)\.yaml$')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -84,8 +82,7 @@ jobs:
     with:
       app: api
       port: 3000
-      # false = report problems, don't block (applications are intentionally kept as delivered)
-      strict: false
+      strict: false # Report, NOT block (ADR-0002)
 
   web:
     name: Web
@@ -101,7 +98,7 @@ jobs:
     with:
       app: web
       port: 4000
-      strict: false
+      strict: false # Report, NOT block (ADR-0002)
 
   helm:
     name: Helm
@@ -114,6 +111,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.terraform == 'true'
     uses: ./.github/workflows/_terraform.yaml
+
+  ansible:
+    name: Ansible
+    needs: changes
+    if: needs.changes.outputs.ansible == 'true'
+    uses: ./.github/workflows/_ansible.yaml
 
   security:
     name: Security
@@ -128,7 +131,7 @@ jobs:
       workflows: ${{ needs.changes.outputs.workflows == 'true' }}
       sast: ${{ needs.changes.outputs.sast == 'true' }}
 
-  # End-to-end: real images, real PostgreSQL - the whole chain web -> api -> database (docker-compose.yaml)
+  # Real images & PostgreSQL: web -> api -> database
   e2e:
     name: E2E
     needs: [changes, api, web]
@@ -154,13 +157,12 @@ jobs:
       - name: API answers through database
         run: curl -sS --fail --max-time 10 http://localhost:3000/api/status | jq -e '.[0].time'
 
-      # DAST - attacks the running application from outside (headers, cookies, info leaks, XSS hints)
-      # Report only: findings belong to the application (ADR-0002)
+      # Report ONLY - findings belong to apps (ADR-0002)
       - name: DAST - OWASP ZAP baseline
         continue-on-error: true
         run: |
           mkdir -p zap && chmod 777 zap
-          docker run --rm --network devops-lab_default -v "$PWD/zap:/zap/wrk:rw" \
+          docker run --rm --network devops-home-lab_default -v "$PWD/zap:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
             zap-baseline.py -t http://web:4000 -r zap-report.html -J zap-report.json -I
           {
@@ -189,7 +191,7 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
-  # Static code analysis with test coverage from app jobs (optional - needs SONAR_TOKEN secret)
+  # Optional - ONLY with SONAR_TOKEN secret
   sonar:
     name: SonarQube Cloud
     needs: [api, web]
@@ -226,11 +228,13 @@ jobs:
       - name: Scan
         if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        with:
+          args: -Dproject.settings=.config/sonar-project.properties
 
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, api, web, helm, terraform, security, e2e, sonar]
+    needs: [changes, api, web, helm, terraform, ansible, security, e2e, sonar]
     runs-on: ubuntu-latest
     steps:
       - name: Check results
@@ -238,5 +242,5 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          # "skipped" is fine (nothing changed), "failure" & "cancelled" are not
+          # skipped = nothing changed, OK
           ! echo "$RESULTS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null

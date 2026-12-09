@@ -1,0 +1,4 @@
+# kube-linter - rendered Helm charts
+checks:
+  exclude:
+    - no-anti-affinity # Spread by topologySpreadConstraints - linter checks ONLY podAntiAffinity

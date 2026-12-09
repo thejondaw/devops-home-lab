@@ -10,5 +10,9 @@ Short documents that capture an important decision: context, the decision itself
 | [0004](0004-gitops-and-image-promotion.md) | GitOps deploy & image promotion | Accepted |
 | [0005](0005-cost-optimized-single-environment.md) | Cost-optimized single environment | Accepted |
 | [0006](0006-security-scanning.md) | Security scanning & accepted risks | Accepted |
+| [0007](0007-terragrunt-for-live-layers.md) | Terragrunt for live layers | Accepted |
+| [0008](0008-ansible-for-bootstrap-and-smoke-tests.md) | Ansible for bootstrap & smoke tests | Accepted |
+| [0009](0009-autoscaling-karpenter-and-hpa.md) | Autoscaling: Karpenter & HPA | Accepted |
+| [0010](0010-ci-roles-by-oidc-subject.md) | CI roles by OIDC subject | Accepted |
 
-New ADR: copy [template.md](template.md), next number, open PR with `docs(adr): ...` title.
+New ADR: copy [template.md](template.md), next number, PR title `docs(adr): ...`.

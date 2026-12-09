@@ -1,7 +1,0 @@
-# kube-linter - Kubernetes manifests (rendered Helm charts) best practices
-# CI: .github/workflows/_helm.yaml, local: make helm-lint
-checks:
-  # Default built-in checks (opt-in ones are organization-specific: owner labels, DNS config, etc.)
-  exclude:
-    # Pods are spread with topologySpreadConstraints (zone & node) - kube-linter checks only podAntiAffinity
-    - no-anti-affinity

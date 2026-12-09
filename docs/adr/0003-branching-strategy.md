@@ -15,7 +15,7 @@ Options:
 
 ## Decision
 
-GitFlow-lite (see [CONTRIBUTING.md](../../CONTRIBUTING.md)):
+GitFlow-lite (see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md)):
 
 - Feature PRs into `develop` - squash merge, Conventional Commits title
 - `release/x.y.z` from `develop` - only fixes, release candidate images on every push

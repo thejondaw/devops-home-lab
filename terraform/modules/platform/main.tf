@@ -1,14 +1,13 @@
 # ============== ArgoCD =============== #
 
-# Helm - ArgoCD (no public LoadBalancer - access via port-forward)
+# NO public LoadBalancer - port-forward ONLY
 resource "helm_release" "argocd" {
   name       = "argocd"
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argo-cd"
   version    = var.chart_versions.argocd
 
-  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
-  atomic           = true
+  atomic           = true # Failed install rolled back - apply can be re-run
   namespace        = "argocd"
   create_namespace = true
 
@@ -41,13 +40,12 @@ resource "helm_release" "argocd" {
   EOF
   ]
 
-  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  # LB controller webhook mutates EVERY Service - MUST be ready first
   depends_on = [helm_release.aws_lb_controller]
 }
 
 # ===== AWS Load Balancer Controller ===== #
 
-# IAM Role - AWS Load Balancer Controller (EKS Pod Identity)
 module "aws_lb_controller_pod_identity" {
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "~> 2.11"
@@ -65,15 +63,13 @@ module "aws_lb_controller_pod_identity" {
   }
 }
 
-# Helm - AWS Load Balancer Controller (ALB for Ingress, NLB for Services)
 resource "helm_release" "aws_lb_controller" {
   name       = "aws-load-balancer-controller"
   repository = "https://aws.github.io/eks-charts"
   chart      = "aws-load-balancer-controller"
   version    = var.chart_versions.aws_load_balancer_controller
 
-  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
-  atomic    = true
+  atomic    = true # Failed install rolled back - apply can be re-run
   namespace = "kube-system"
 
   values = [<<-EOF
@@ -91,7 +87,6 @@ resource "helm_release" "aws_lb_controller" {
 
 # ========= External Secrets ========== #
 
-# IAM Role - External Secrets Operator (EKS Pod Identity)
 module "external_secrets_pod_identity" {
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "~> 2.11"
@@ -110,15 +105,14 @@ module "external_secrets_pod_identity" {
   }
 }
 
-# Helm - External Secrets Operator (Secrets Manager -> Kubernetes Secrets)
+# Secrets Manager -> Kubernetes Secrets
 resource "helm_release" "external_secrets" {
   name       = "external-secrets"
   repository = "https://charts.external-secrets.io"
   chart      = "external-secrets"
   version    = var.chart_versions.external_secrets
 
-  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
-  atomic           = true
+  atomic           = true # Failed install rolled back - apply can be re-run
   namespace        = "external-secrets"
   create_namespace = true
 
@@ -130,11 +124,10 @@ resource "helm_release" "external_secrets" {
   EOF
   ]
 
-  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  # LB controller webhook mutates EVERY Service - MUST be ready first
   depends_on = [module.external_secrets_pod_identity, helm_release.aws_lb_controller]
 }
 
-# ClusterSecretStore - AWS Secrets Manager (used by ExternalSecret in any namespace)
 resource "kubectl_manifest" "cluster_secret_store" {
   yaml_body = <<-EOF
     apiVersion: external-secrets.io/v1
@@ -153,15 +146,14 @@ resource "kubectl_manifest" "cluster_secret_store" {
 
 # ============== Reloader ============== #
 
-# Helm - Reloader (restarts pods when Secret/ConfigMap changes, e.g. RDS password rotation)
+# Restarts pods on Secret change (RDS password rotation)
 resource "helm_release" "reloader" {
   name       = "reloader"
   repository = "https://stakater.github.io/stakater-charts"
   chart      = "reloader"
   version    = var.chart_versions.reloader
 
-  # Failed install is rolled back (no release left in "failed" state) - apply can simply be re-run
-  atomic    = true
+  atomic    = true # Failed install rolled back - apply can be re-run
   namespace = "kube-system"
 
   values = [<<-EOF
@@ -177,14 +169,145 @@ resource "helm_release" "reloader" {
   EOF
   ]
 
-  # LB controller webhook mutates every Service - its pods must be ready before charts create Services
+  # LB controller webhook mutates EVERY Service - MUST be ready first
   depends_on = [helm_release.aws_lb_controller]
+}
+
+# ============== Karpenter ============== #
+
+# Controller role (Pod Identity), node role + access entry, SQS interruption queue + EventBridge rules
+module "karpenter" {
+  source  = "terraform-aws-modules/eks/aws//modules/karpenter"
+  version = "~> 21.30"
+
+  cluster_name = var.cluster_name
+
+  iam_role_name                 = "${var.name}-karpenter"
+  iam_role_use_name_prefix      = false
+  node_iam_role_name            = "${var.name}-karpenter-node" # EC2NodeClass spec.role
+  node_iam_role_use_name_prefix = false
+  queue_name                    = "${var.name}-karpenter"
+
+  create_pod_identity_association = true
+  namespace                       = "kube-system"
+  service_account                 = "karpenter"
+}
+
+# Chart from public ECR - anonymous pull, NO token
+resource "helm_release" "karpenter" {
+  name       = "karpenter"
+  repository = "oci://public.ecr.aws/karpenter"
+  chart      = "karpenter"
+  version    = var.chart_versions.karpenter
+
+  atomic    = true # Failed install rolled back - apply can be re-run
+  namespace = "kube-system"
+
+  # Runs ONLY on managed nodes (chart affinity: NOT on nodes it creates)
+  values = [<<-EOF
+    serviceAccount:
+      name: karpenter
+    settings:
+      clusterName: ${var.cluster_name}
+      interruptionQueue: ${module.karpenter.queue_name}
+    controller:
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          memory: 512Mi
+  EOF
+  ]
+
+  # LB controller webhook mutates EVERY Service - MUST be ready first
+  depends_on = [module.karpenter, helm_release.aws_lb_controller]
+}
+
+# Destroy: finalizer waits until Karpenter terminated ALL its instances - controller still running
+resource "kubectl_manifest" "karpenter_node_class" {
+  yaml_body = yamlencode({
+    apiVersion = "karpenter.k8s.aws/v1"
+    kind       = "EC2NodeClass"
+    metadata = {
+      name = "apps"
+    }
+    spec = {
+      role = module.karpenter.node_iam_role_name
+      # Pinned - new AMI = reviewed change, NOT surprise node replacement
+      amiSelectorTerms           = [{ alias = var.karpenter.ami_alias }]
+      subnetSelectorTerms        = [for id in var.karpenter.subnet_ids : { id = id }]
+      securityGroupSelectorTerms = [{ id = var.karpenter.security_group_id }]
+      metadataOptions = {
+        httpTokens              = "required" # IMDSv2 ONLY
+        httpPutResponseHopLimit = 1          # Pods NOT reach IMDS - Pod Identity instead
+      }
+      blockDeviceMappings = [{
+        deviceName = "/dev/xvda"
+        ebs = {
+          volumeSize = "20Gi"
+          volumeType = "gp3"
+          encrypted  = true
+        }
+      }]
+      # Provider default_tags do NOT reach Karpenter instances - leftover checks need them
+      tags = {
+        Project   = "devops-home-lab"
+        Name      = "${var.cluster_name}-apps"
+        ManagedBy = "karpenter"
+      }
+    }
+  })
+
+  wait       = true
+  depends_on = [helm_release.karpenter]
+}
+
+resource "kubectl_manifest" "karpenter_node_pool" {
+  yaml_body = yamlencode({
+    apiVersion = "karpenter.sh/v1"
+    kind       = "NodePool"
+    metadata = {
+      name = "apps"
+    }
+    spec = {
+      template = {
+        spec = {
+          nodeClassRef = {
+            group = "karpenter.k8s.aws"
+            kind  = "EC2NodeClass"
+            name  = "apps"
+          }
+          requirements = [
+            { key = "karpenter.sh/capacity-type", operator = "In", values = ["spot"] },
+            { key = "kubernetes.io/arch", operator = "In", values = ["amd64"] },
+            { key = "karpenter.k8s.aws/instance-category", operator = "In", values = ["t", "c", "m"] },
+            { key = "karpenter.k8s.aws/instance-generation", operator = "Gt", values = ["2"] },
+            # 2-4 vCPU, 4+ GiB - small & cheap, ENI pod limit still fits apps
+            { key = "karpenter.k8s.aws/instance-cpu", operator = "In", values = ["2", "4"] },
+            { key = "karpenter.k8s.aws/instance-memory", operator = "Gt", values = ["3999"] },
+          ]
+          expireAfter = "168h" # Weekly fresh nodes - patched AMI on next alias bump
+        }
+      }
+      # Cost cap: HPA burst can NOT buy more than this
+      limits = {
+        cpu = var.karpenter.cpu_limit
+      }
+      disruption = {
+        consolidationPolicy = "WhenEmptyOrUnderutilized"
+        consolidateAfter    = "1m"
+      }
+    }
+  })
+
+  wait       = true
+  depends_on = [kubectl_manifest.karpenter_node_class]
 }
 
 # ========== ArgoCD - App of Apps ========== #
 
-# Application - Root (creates all environment Applications from git)
-# Created last & deleted first: finalizer removes apps -> TargetGroupBinding while controllers are still running
+# Root app - LAST created, FIRST deleted: finalizer removes apps while controllers still run
 resource "kubectl_manifest" "argocd_root_app" {
   yaml_body = yamlencode({
     apiVersion = "argoproj.io/v1alpha1"
@@ -204,6 +327,7 @@ resource "kubectl_manifest" "argocd_root_app" {
           valuesObject = merge(var.apps_values, {
             repoURL        = var.gitops.repo_url
             targetRevision = var.gitops.target_revision
+            nodeSelector   = { "karpenter.sh/nodepool" = yamldecode(kubectl_manifest.karpenter_node_pool.yaml_body).metadata.name }
           })
         }
       }
@@ -220,13 +344,15 @@ resource "kubectl_manifest" "argocd_root_app" {
     }
   })
 
-  # Destroy - wait until finalizer deletes all applications & their resources
+  # Destroy waits for finalizer
   wait = true
 
+  # Apps run ONLY on Karpenter nodes - NodePool first. Destroy: apps gone BEFORE nodes
   depends_on = [
     helm_release.argocd,
     helm_release.aws_lb_controller,
     helm_release.reloader,
-    kubectl_manifest.cluster_secret_store
+    kubectl_manifest.cluster_secret_store,
+    kubectl_manifest.karpenter_node_pool
   ]
 }

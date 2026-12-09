@@ -32,7 +32,7 @@ mock_provider "aws" {
 }
 
 variables {
-  name = "devops-lab-test"
+  name = "devops-home-lab-test"
   vpc_configuration = {
     cidr = "10.0.0.0/16"
     azs  = ["us-east-2a", "us-east-2b"]
@@ -44,7 +44,6 @@ variables {
   }
 }
 
-# Test - Subnets of every tier in every AZ
 run "two_azs" {
   command = plan
 
@@ -69,7 +68,6 @@ run "two_azs" {
   }
 }
 
-# Test - Tier with wrong number of CIDRs is rejected
 run "bad_tier_length" {
   command = plan
 

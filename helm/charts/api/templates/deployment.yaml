@@ -5,10 +5,12 @@ metadata:
   labels:
     {{- include "api.labels" . | nindent 4 }}
   annotations:
-    # Reloader - restart pods when RDS password is rotated
+    # Restart on RDS password rotation
     secret.reloader.stakater.com/reload: {{ include "api.dbSecretName" . | quote }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "api.selectorLabels" . | nindent 6 }}
@@ -18,6 +20,10 @@ spec:
         {{- include "api.selectorLabels" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- if .Values.topologySpread.enabled }}
       topologySpreadConstraints:
         - maxSkew: 1
@@ -35,7 +41,7 @@ spec:
       {{- end }}
       securityContext:
         runAsNonRoot: true
-        runAsUser: 10001 # High UID - no overlap with host users (image: USER 10001)
+        runAsUser: 10001 # High UID - NO overlap with host users
         runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
@@ -56,7 +62,6 @@ spec:
               value: {{ .Values.database.port | quote }}
             - name: DB
               value: {{ .Values.database.name | quote }}
-          # DBUSER & DBPASS
           envFrom:
             - secretRef:
                 name: {{ include "api.dbSecretName" . }}

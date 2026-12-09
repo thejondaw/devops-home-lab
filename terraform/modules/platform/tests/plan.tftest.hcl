@@ -30,13 +30,17 @@ mock_provider "helm" {}
 mock_provider "kubectl" {}
 
 variables {
-  name                 = "devops-lab-prod"
-  region               = "us-east-2"
-  cluster_name         = "devops-lab-prod"
-  vpc_id               = "vpc-123"
+  name         = "devops-home-lab-prod"
+  region       = "us-east-2"
+  cluster_name = "devops-home-lab-prod"
+  vpc_id       = "vpc-123"
+  karpenter = {
+    subnet_ids        = ["subnet-a", "subnet-b"]
+    security_group_id = "sg-cluster"
+  }
   secrets_manager_arns = ["arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-1"]
   gitops = {
-    repo_url = "https://github.com/thejondaw/devops-lab.git"
+    repo_url = "https://github.com/thejondaw/devops-home-lab.git"
   }
   apps_values = {
     environment = "prod"
@@ -49,7 +53,6 @@ variables {
   }
 }
 
-# Test - Root ArgoCD Application gets Terraform values & defaults
 run "argocd_root_app" {
   command = plan
 
@@ -67,4 +70,70 @@ run "argocd_root_app" {
     condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.path == "k8s/argocd/apps"
     error_message = "Root Application must point to app-of-apps chart."
   }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.nodeSelector["karpenter.sh/nodepool"] == "apps"
+    error_message = "Apps must be pinned to Karpenter NodePool."
+  }
 }
+
+run "karpenter_nodes_cheap_and_locked_down" {
+  command = plan
+
+  assert {
+    condition = contains(
+      [for r in yamldecode(kubectl_manifest.karpenter_node_pool.yaml_body).spec.template.spec.requirements : r.values if r.key == "karpenter.sh/capacity-type"],
+      ["spot"]
+    )
+    error_message = "Karpenter must buy ONLY spot capacity."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.karpenter_node_pool.yaml_body).spec.limits.cpu == 8
+    error_message = "NodePool must have CPU limit - cost cap for HPA bursts."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.metadataOptions.httpTokens == "required"
+    error_message = "Karpenter nodes must enforce IMDSv2."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings[0].ebs.encrypted
+    error_message = "Karpenter node disks must be encrypted."
+  }
+
+  assert {
+    condition     = !endswith(yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.amiSelectorTerms[0].alias, "@latest")
+    error_message = "AMI must be pinned - @latest replaces nodes on every AMI release."
+  }
+
+  assert {
+    condition     = [for t in yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.subnetSelectorTerms : t.id] == ["subnet-a", "subnet-b"]
+    error_message = "Karpenter nodes must use given private subnets."
+  }
+}
+
+run "karpenter_cpu_limit_override" {
+  command = plan
+
+  variables {
+    karpenter = {
+      subnet_ids        = ["subnet-a"]
+      security_group_id = "sg-cluster"
+      cpu_limit         = 4
+      ami_alias         = null # null = module default
+    }
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.karpenter_node_pool.yaml_body).spec.limits.cpu == 4
+    error_message = "cpu_limit override must reach NodePool."
+  }
+
+  assert {
+    condition     = startswith(yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.amiSelectorTerms[0].alias, "al2023@v")
+    error_message = "Null ami_alias must fall back to pinned default."
+  }
+}
+

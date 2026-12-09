@@ -3,17 +3,16 @@
 mock_provider "aws" {}
 
 variables {
-  name          = "devops-lab-prod"
-  sns_topic_arn = "arn:aws:sns:us-east-2:123456789012:devops-lab-alerts"
-  cluster_name  = "devops-lab-prod"
-  db_identifier = "devops-lab-prod-db"
+  name          = "devops-home-lab-prod"
+  sns_topic_arn = "arn:aws:sns:us-east-2:123456789012:devops-home-lab-alerts"
+  cluster_name  = "devops-home-lab-prod"
+  db_identifier = "devops-home-lab-prod-db"
   alb = {
-    arn_suffix              = "app/devops-lab-prod-alb/1"
-    target_group_arn_suffix = "targetgroup/devops-lab-prod-tg/2"
+    arn_suffix              = "app/devops-home-lab-prod-alb/1"
+    target_group_arn_suffix = "targetgroup/devops-home-lab-prod-tg/2"
   }
 }
 
-# Test - All alarms with default thresholds
 run "defaults" {
   command = plan
 
@@ -38,7 +37,6 @@ run "defaults" {
   }
 }
 
-# Test - Override one threshold, others keep defaults
 run "override" {
   command = plan
 

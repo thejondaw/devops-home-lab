@@ -1,0 +1,67 @@
+# Prowler: AWS account vs CIS benchmark. Weekly + manual, report ONLY (findings = backlog, NOT blockers)
+# Audit role: SecurityAudit + ViewOnlyAccess, assumable ONLY from develop (ADR-0010)
+name: Prowler
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Monday 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # renovate: datasource=pypi depName=prowler
+  PROWLER_VERSION: 5.54.0
+  COMPLIANCE: cis_7.0_aws
+
+jobs:
+  scan:
+    name: CIS AWS
+    if: vars.AWS_AUDIT_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC -> AWS
+    steps:
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13" # Prowler needs < 3.14
+
+      - name: Install Prowler
+        run: pip install --quiet --disable-pip-version-check "prowler==$PROWLER_VERSION"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_AUDIT_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      # Exit 3 = failed checks - expected, report below
+      - name: Scan
+        run: |
+          prowler aws --compliance "$COMPLIANCE" --filter-region "${AWS_REGION:-us-east-2}" \
+            --output-formats html json-ocsf --output-directory prowler --output-filename report \
+            --ignore-exit-code-3 --no-banner
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Prowler - $COMPLIANCE"
+            echo "| Severity | FAIL |"
+            echo "| --- | --- |"
+            jq -r '[.[] | select(.status_code == "FAIL") | .severity] | group_by(.) | map("| \(.[0]) | \(length) |") | .[]' prowler/report.ocsf.json
+            echo
+            echo "Full report: artifact **prowler-report** (HTML)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prowler-report
+          path: prowler/
+          retention-days: 30
+          if-no-files-found: ignore

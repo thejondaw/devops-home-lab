@@ -1,11 +1,10 @@
 # ================ PARAMETER GROUP =================== #
 
-# Parameter Group - PostgreSQL logging
 resource "aws_db_parameter_group" "postgresql" {
   name   = "${var.name}-postgres-params"
   family = "postgres${split(".", var.db_configuration.engine_version)[0]}"
 
-  # Log only schema changes ("all" also writes data & secrets into logs)
+  # ONLY schema changes - "all" writes data & secrets to logs
   parameter {
     name  = "log_statement"
     value = "ddl"
@@ -16,7 +15,7 @@ resource "aws_db_parameter_group" "postgresql" {
     value = "1000"
   }
 
-  # SSL is not forced - test applications connect without TLS
+  # NOT forced - app can't do TLS (ADR-0002)
   parameter {
     name  = "rds.force_ssl"
     value = "0"
@@ -25,7 +24,7 @@ resource "aws_db_parameter_group" "postgresql" {
 
 # ===================== LOGS ========================= #
 
-# Log Groups - created before RDS exports logs (otherwise RDS creates them with infinite retention)
+# Created FIRST - otherwise RDS creates them with infinite retention
 resource "aws_cloudwatch_log_group" "postgresql" {
   for_each = toset(["postgresql", "upgrade"])
 
@@ -35,52 +34,42 @@ resource "aws_cloudwatch_log_group" "postgresql" {
 
 # ================== RDS INSTANCE ==================== #
 
-# PostgreSQL Instance - Cost-effective settings
 resource "aws_db_instance" "postgresql" {
   identifier = "${var.name}-postgres"
 
-  # Engine configuration
   engine         = "postgres"
   engine_version = var.db_configuration.engine_version # Major only - minor is managed by auto upgrade
   instance_class = var.db_configuration.instance_class
 
-  # Storage configuration
   allocated_storage = var.db_configuration.allocated_storage
   storage_type      = "gp3"
   storage_encrypted = true
 
-  # Database settings
   db_name  = var.db_configuration.name
   username = var.db_configuration.username
   port     = var.db_configuration.port
 
-  # Password - Generated & rotated by AWS, stored in Secrets Manager
+  # Password generated & rotated by AWS (Secrets Manager)
   manage_master_user_password = true
 
-  # Network configuration
   db_subnet_group_name   = aws_db_subnet_group.postgresql.name
   vpc_security_group_ids = [aws_security_group.postgresql.id]
   publicly_accessible    = false
   multi_az               = false
 
-  # Backup settings
   backup_retention_period = var.db_configuration.backup_retention_period
   backup_window           = "03:00-04:00"
   maintenance_window      = "Mon:04:00-Mon:05:00"
 
-  # Version management
   auto_minor_version_upgrade  = true
   allow_major_version_upgrade = false
 
-  # Protection settings
   deletion_protection      = var.db_configuration.deletion_protection
   skip_final_snapshot      = true
   delete_automated_backups = true
 
-  # Parameters
   parameter_group_name = aws_db_parameter_group.postgresql.name
 
-  # Logs - PostgreSQL & upgrade logs to CloudWatch (errors, slow queries, failed logins)
   enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
   copy_tags_to_snapshot           = true
 
@@ -93,7 +82,6 @@ resource "aws_db_instance" "postgresql" {
 
 # =================== SUBNET GROUP =================== #
 
-# Subnet Group - RDS networking
 resource "aws_db_subnet_group" "postgresql" {
   name       = "${var.name}-postgres-subnet-group"
   subnet_ids = var.subnet_ids
@@ -105,7 +93,6 @@ resource "aws_db_subnet_group" "postgresql" {
 
 # ================= SECURITY GROUP =================== #
 
-# Security Group - PostgreSQL access control
 resource "aws_security_group" "postgresql" {
   name        = "${var.name}-postgres-sg"
   description = "Allow PostgreSQL access"
@@ -116,7 +103,6 @@ resource "aws_security_group" "postgresql" {
   }
 }
 
-# Ingress - PostgreSQL from allowed security groups only
 resource "aws_vpc_security_group_ingress_rule" "postgresql" {
   for_each = toset(var.allowed_security_group_ids)
 

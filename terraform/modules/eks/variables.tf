@@ -1,26 +1,18 @@
-# Variable - Cluster Name
 variable "cluster_name" {
   description = "Name of the EKS cluster (also used as prefix for IAM roles & logs)"
   type        = string
 }
 
-# ===================== NETWORK ====================== #
-
-# Variable - Subnets - Control Plane
 variable "cluster_subnet_ids" {
   description = "Subnets for EKS control plane ENIs (at least 2 AZs)"
   type        = list(string)
 }
 
-# Variable - Subnets - Nodes
 variable "node_subnet_ids" {
   description = "Private subnets for worker nodes"
   type        = list(string)
 }
 
-# ============ EKS CLUSTER CONFIGURATION ============= #
-
-# Variable - EKS Configuration
 variable "eks_configuration" {
   description = "EKS cluster & node group configuration"
   type = object({
@@ -38,18 +30,25 @@ variable "eks_configuration" {
   }
 }
 
-# Variable - Logs Retention
 variable "log_retention_days" {
   description = "Retention for control plane & Container Insights logs"
   type        = number
   default     = 7
 }
 
-# ===================== ACCESS ======================= #
-
-# Variable - Cluster Admins
 variable "admin_principal_arns" {
   description = "IAM users/roles with cluster-admin access (Terraform runner must be in the list)"
   type        = list(string)
   default     = []
+}
+
+variable "viewer_principal_arns" {
+  description = "IAM roles with read-only cluster access (CI plan)"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(setintersection(var.viewer_principal_arns, var.admin_principal_arns)) == 0
+    error_message = "Principal can NOT be admin and viewer - one access entry per principal."
+  }
 }

@@ -1,4 +1,4 @@
-# Release notes - groups merged PRs by labels (gh release create --generate-notes)
+# Release notes - PRs grouped by label
 changelog:
   exclude:
     labels: [skip-changelog]

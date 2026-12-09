@@ -1,10 +1,3 @@
-# Variable - AWS Region
-variable "region" {
-  description = "AWS Region"
-  type        = string
-}
-
-# Variable - Environment
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -15,9 +8,6 @@ variable "environment" {
   }
 }
 
-# ===================== NETWORK ====================== #
-
-# Variable - VPC & Subnets
 variable "vpc_configuration" {
   description = "VPC CIDR, AZs & subnet CIDRs per tier (one subnet per AZ, same order as azs)"
   type = object({

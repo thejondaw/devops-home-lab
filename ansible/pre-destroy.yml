@@ -1,0 +1,97 @@
+# Karpenter nodes are NOT in Terraform state - remove them BEFORE destroy, else VPC delete hangs
+# CI runs it before every destroy. Safe on half-built or empty environment
+- name: Remove Karpenter nodes
+  hosts: localhost
+  gather_facts: false
+  vars:
+    stack: prod
+    region: us-east-2
+    live_dir: "{{ playbook_dir }}/../terraform/live/{{ stack }}"
+
+  tasks:
+    - name: Read cluster name
+      ansible.builtin.command:
+        argv: [terragrunt, output, --non-interactive, --log-level, error, -raw, cluster_name]
+        chdir: "{{ live_dir }}/eks"
+      register: cluster
+      changed_when: false
+      failed_when: false # NO state / NO output - nothing to clean
+      check_mode: false
+
+    - name: Stop - NO cluster
+      when: cluster.rc != 0 or not cluster.stdout
+      ansible.builtin.meta: end_play
+
+    - name: Temp kubeconfig
+      ansible.builtin.tempfile:
+        suffix: .kubeconfig
+      register: kubeconfig
+      changed_when: false
+
+    # Graceful: Karpenter drains & terminates its own nodes
+    - name: Delete NodePools
+      block:
+        - name: Write kubeconfig
+          ansible.builtin.command: >-
+            aws eks update-kubeconfig --name {{ cluster.stdout }} --region {{ region }} --kubeconfig {{ kubeconfig.path }}
+          changed_when: false
+          check_mode: false
+
+        - name: List NodePools
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: karpenter.sh/v1
+            kind: NodePool
+          register: node_pools
+
+        - name: Delete NodePool
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: karpenter.sh/v1
+            kind: NodePool
+            name: "{{ item.metadata.name }}"
+            state: absent
+          loop: "{{ node_pools.resources }}"
+          loop_control:
+            label: "{{ item.metadata.name }}"
+
+        - name: Wait - ALL NodeClaims gone
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: karpenter.sh/v1
+            kind: NodeClaim
+          register: node_claims
+          until: node_claims.resources | length == 0
+          retries: 60
+          delay: 10
+
+      # Cluster or Karpenter broken - fallback below
+      rescue:
+        - name: Graceful cleanup failed
+          ansible.builtin.debug:
+            msg: Karpenter did NOT clean up - terminating its instances directly
+
+      always:
+        - name: Remove kubeconfig
+          ansible.builtin.file:
+            path: "{{ kubeconfig.path }}"
+            state: absent
+          changed_when: false
+
+    # Fallback: ONLY instances Karpenter launched for THIS cluster
+    - name: Find leftover Karpenter instances
+      amazon.aws.ec2_instance_info:
+        region: "{{ region }}"
+        filters:
+          tag:eks:eks-cluster-name: "{{ cluster.stdout }}"
+          tag-key: karpenter.sh/nodepool
+          instance-state-name: [pending, running, stopping, stopped]
+      register: leftovers
+
+    - name: Terminate leftover instances
+      when: leftovers.instances | length > 0
+      amazon.aws.ec2_instance:
+        region: "{{ region }}"
+        instance_ids: "{{ leftovers.instances | map(attribute='instance_id') | list }}"
+        state: absent
+        wait: true

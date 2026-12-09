@@ -1,0 +1,164 @@
+# Live environment works AND is locked down. Read ONLY. After apply: CI & make smoke
+# Needs AWS credentials, TF_STATE_BUCKET, terragrunt
+- name: Smoke test environment
+  hosts: localhost
+  gather_facts: false
+  vars:
+    stack: prod
+    region: us-east-2
+    live_dir: "{{ playbook_dir }}/../terraform/live/{{ stack }}"
+    app_namespace: app
+
+  tasks:
+    - name: Read layer outputs
+      ansible.builtin.command:
+        argv: [terragrunt, output, --non-interactive, --log-level, error, -json]
+        chdir: "{{ live_dir }}/{{ item }}"
+      loop: [eks, database, edge]
+      register: outputs
+      changed_when: false
+      check_mode: false
+
+    - name: Set facts
+      vars:
+        out: "{{ dict(outputs.results | map(attribute='item') | zip(outputs.results | map(attribute='stdout') | map('from_json'))) }}"
+      ansible.builtin.set_fact:
+        url: "{{ out.edge.url.value }}"
+        alb_dns_name: "{{ out.edge.alb_dns_name.value }}"
+        cluster_name: "{{ out.eks.cluster_name.value }}"
+        db_identifier: "{{ out.database.db_identifier.value }}"
+
+    # ===== Kubernetes ===== #
+
+    - name: Temp kubeconfig
+      ansible.builtin.tempfile:
+        suffix: .kubeconfig
+      register: kubeconfig
+      changed_when: false
+
+    # kubeconfig has cluster endpoint - NOT left behind on failure
+    - name: Checks
+      block:
+        - name: Write kubeconfig
+          ansible.builtin.command: >-
+            aws eks update-kubeconfig --name {{ cluster_name }} --region {{ region }} --kubeconfig {{ kubeconfig.path }}
+          changed_when: false
+          check_mode: false
+
+        # Fresh apply - ArgoCD needs a few minutes to sync & pods to start
+        - name: ArgoCD apps Synced & Healthy
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: argoproj.io/v1alpha1
+            kind: Application
+            namespace: argocd
+          register: apps
+          until: >-
+            apps.resources | length >= 2
+            and apps.resources | map(attribute='status.sync.status', default='') | unique == ['Synced']
+            and apps.resources | map(attribute='status.health.status', default='') | unique == ['Healthy']
+          retries: 60
+          delay: 10
+
+        - name: App namespace enforces Pod Security restricted
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            kind: Namespace
+            name: "{{ app_namespace }}"
+          register: app_ns
+          failed_when: >-
+            app_ns.resources | length != 1
+            or app_ns.resources[0].metadata.labels['pod-security.kubernetes.io/enforce'] | default('') != 'restricted'
+
+        - name: HPA for every app
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: autoscaling/v2
+            kind: HorizontalPodAutoscaler
+            namespace: "{{ app_namespace }}"
+          register: hpas
+          failed_when: hpas.resources | map(attribute='metadata.name') | sort != ['api', 'web']
+
+        # Apps pinned to Karpenter NodePool - managed nodes = system ONLY
+        - name: Karpenter nodes
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            kind: Node
+            label_selectors: [karpenter.sh/nodepool=apps]
+          register: karpenter_nodes
+
+        - name: App pods
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            kind: Pod
+            namespace: "{{ app_namespace }}"
+            field_selectors: [status.phase=Running]
+          register: app_pods
+
+        - name: App pods run ONLY on Karpenter nodes
+          vars:
+            karpenter_node_names: "{{ karpenter_nodes.resources | map(attribute='metadata.name') | list }}"
+            pod_node_names: "{{ app_pods.resources | map(attribute='spec.nodeName') | unique | list }}"
+          ansible.builtin.assert:
+            that:
+              - pod_node_names | length > 0
+              - pod_node_names | difference(karpenter_node_names) | length == 0
+            fail_msg: "App pods on non-Karpenter nodes: {{ pod_node_names | difference(karpenter_node_names) }}"
+            quiet: true
+
+        # ===== Public path: CloudFront -> ALB -> web -> api -> RDS ===== #
+
+        - name: Site shows time from database
+          ansible.builtin.uri:
+            url: "{{ url }}"
+            return_content: true
+          register: site
+          until: site.status == 200 and "Welcome, it's" in site.content
+          retries: 30
+          delay: 10
+
+        - name: Security headers from CloudFront
+          ansible.builtin.assert:
+            that:
+              - site.strict_transport_security is defined
+              - site.x_content_type_options | default('') == 'nosniff'
+              - site.x_frame_options is defined
+            fail_msg: Security headers missing - check response headers policy (edge)
+            quiet: true
+
+        - name: HTTP redirects to HTTPS
+          ansible.builtin.uri:
+            url: "{{ url | replace('https://', 'http://') }}"
+            follow_redirects: none
+            status_code: [301]
+
+        # ===== Locked down ===== #
+
+        # Expect timeout (SG: ONLY CloudFront prefix list) or 403 (NO secret header)
+        - name: ALB NOT reachable directly
+          ansible.builtin.uri:
+            url: "http://{{ alb_dns_name }}/"
+            timeout: 10
+            status_code: [-1, 403]
+
+        - name: Read database instance
+          amazon.aws.rds_instance_info:
+            region: "{{ region }}"
+            db_instance_identifier: "{{ db_identifier }}"
+          register: db
+
+        - name: Database private & encrypted
+          ansible.builtin.assert:
+            that:
+              - db.instances | length == 1
+              - not db.instances[0].publicly_accessible
+              - db.instances[0].storage_encrypted
+            fail_msg: RDS must be private & encrypted
+            quiet: true
+
+      always:
+        - name: Remove kubeconfig
+          ansible.builtin.file:
+            path: "{{ kubeconfig.path }}"
+            state: absent
+          changed_when: false

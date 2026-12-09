@@ -1,8 +1,5 @@
-# Local shortcuts - the same checks CI runs (.github/workflows/_*.yaml), before you push
-#
-#   make help
-#
-# Infrastructure is NOT applied from here - only by "Infrastructure" workflow (audit log, approvals, OIDC)
+# Same checks as CI, locally. Usage: make help
+# Infrastructure NOT applied here - ONLY Infrastructure workflow (audit, approval, OIDC)
 
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
@@ -19,9 +16,9 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: check
-check: app-lint app-test tf-fmt tf-lint tf-test helm-lint security ## Run all checks (without integration & e2e)
+check: app-lint app-test tf-fmt tf-lint tf-test tf-live ansible-lint helm-lint security ## Run all checks (without integration & e2e)
 
-# ==================== APPLICATIONS ==================== #
+# Applications
 
 .PHONY: app-install
 app-install: ## Install npm dependencies of applications
@@ -53,19 +50,20 @@ e2e: up ## End-to-end check: web -> api -> PostgreSQL
 	curl -sS --fail http://localhost:4000/ | grep -oE "Welcome, it's [^<]+"
 
 .PHONY: app-build
-app-build: ## Build Docker images (devops-lab/<app>:local)
-	@for app in $(APPS); do docker build -t devops-lab/$$app:local apps/$$app; done
+app-build: ## Build Docker images (devops-home-lab/<app>:local)
+	@for app in $(APPS); do docker build -t devops-home-lab/$$app:local apps/$$app; done
 
-# ===================== TERRAFORM ====================== #
+# Terraform
 
 .PHONY: tf-fmt
-tf-fmt: ## Format Terraform code
+tf-fmt: ## Format Terraform & Terragrunt code
 	terraform fmt -recursive terraform
+	terragrunt hcl fmt --exclude-dir .terraform --working-dir terraform/live # NOT downloaded modules
 
 .PHONY: tf-lint
 tf-lint: ## TFLint
-	tflint --init --config $(CURDIR)/.tflint.hcl
-	tflint --recursive --config $(CURDIR)/.tflint.hcl --chdir terraform
+	tflint --init --config $(CURDIR)/.config/tflint.hcl
+	tflint --recursive --config $(CURDIR)/.config/tflint.hcl --chdir terraform
 
 .PHONY: tf-test
 tf-test: ## Validate & test modules (mocked providers, no AWS access needed)
@@ -76,14 +74,30 @@ tf-test: ## Validate & test modules (mocked providers, no AWS access needed)
 		terraform -chdir=terraform/modules/$$module test; \
 	done
 
-# ====================== SECURITY ====================== #
+.PHONY: tf-live
+tf-live: ## Terragrunt config & live roots (NO AWS - mock outputs, no backend)
+	TF_STATE_BUCKET=local-no-backend terragrunt hcl validate --working-dir terraform/live
+	@for dir in $$(find terraform/live -name terragrunt.hcl -not -path '*/.terragrunt-cache/*' -printf '%h\n' | sort); do \
+		echo "== $$dir"; \
+		terraform -chdir=$$dir init -backend=false -input=false -lockfile=readonly > /dev/null; \
+		terraform -chdir=$$dir validate; \
+		[ ! -d $$dir/tests ] || terraform -chdir=$$dir test; \
+	done
+
+# Read-only, NO state lock. Empty env - next layers plan on mock outputs
+.PHONY: plan
+plan: ## Plan ALL prod layers (AWS credentials, TF_STATE_BUCKET)
+	@[ -n "$${TF_STATE_BUCKET:-}" ] || { echo "Set TF_STATE_BUCKET (bucket from make bootstrap)"; exit 1; }
+	terragrunt run --all --non-interactive --working-dir terraform/live/prod -- plan -lock=false
+
+# Security
 
 .PHONY: security
 security: ## Blocking checks: secrets (gitleaks), IaC (Checkov, Trivy), Dockerfiles, workflows
 	gitleaks git --redact --exit-code 1 .
-	checkov --config-file .checkov.yaml
-	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --exit-code 1 .
-	hadolint apps/*/Dockerfile
+	checkov --config-file .config/checkov.yaml
+	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .config/trivyignore.yaml --skip-dirs .venv --skip-dirs '**/.terraform' --skip-dirs '**/.terragrunt-cache' --exit-code 1 . # Local downloads - NOT ours
+	hadolint --config .config/hadolint.yaml apps/*/Dockerfile
 	actionlint
 	zizmor --min-severity medium .github/workflows
 	shellcheck scripts/*.sh
@@ -93,7 +107,7 @@ sast: ## Report-only: application code (Semgrep), dependencies (npm audit)
 	semgrep scan --metrics=off --config p/javascript --config p/nodejsscan --config p/expressjs --config p/owasp-top-ten --exclude node_modules --exclude tests apps || true
 	@for app in $(APPS); do echo "== $$app"; npm --prefix apps/$$app audit --omit=dev || true; done
 
-# ======================== HELM ======================== #
+# Helm
 
 .PHONY: helm-lint
 helm-lint: ## Helm lint, kubeconform validation, kube-linter
@@ -104,22 +118,49 @@ helm-lint: ## Helm lint, kubeconform validation, kube-linter
 		helm template ci $$chart $$values | kubeconform -strict -summary \
 			-kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
-		[ "$$chart" = k8s/argocd/apps/ ] || helm template ci $$chart $$values | kube-linter lint --config .kube-linter.yaml -; \
+		[ "$$chart" = k8s/argocd/apps/ ] || helm template ci $$chart $$values | kube-linter lint --config .config/kube-linter.yaml -; \
 	done
 
-# ====================== DIAGRAMS ====================== #
+# Diagrams
 
 .PHONY: diagrams
 diagrams: ## Render docs/diagrams/*.py to PNG (needs uv & graphviz)
 	@for d in docs/diagrams/*.py; do echo "== $$d"; uv run --quiet --no-project --with diagrams python $$d; done
 
-# ===================== AWS SETUP ====================== #
+# Ansible - AWS setup & live checks
+
+export ANSIBLE_CONFIG := $(CURDIR)/ansible/ansible.cfg
+VENV := .venv
+
+# Rebuilt ONLY when pins change
+$(VENV)/.installed: ansible/requirements.txt ansible/requirements.yml
+	python3 -m venv $(VENV)
+	$(VENV)/bin/pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
+	$(VENV)/bin/ansible-galaxy collection install -r ansible/requirements.yml
+	touch $@
+
+.PHONY: ansible-install
+ansible-install: $(VENV)/.installed ## Python venv & collections for Ansible (pinned, hashed)
+
+.PHONY: ansible-lint
+ansible-lint: $(VENV)/.installed ## ansible-lint (production profile) & syntax check
+	ansible-lint ansible/
+	@for p in ansible/bootstrap.yml ansible/smoke.yml ansible/pre-destroy.yml; do $(VENV)/bin/ansible-playbook --syntax-check $$p; done
 
 .PHONY: bootstrap
-bootstrap: ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com
-	@ALERT_EMAIL="$(ALERT_EMAIL)" ./scripts/bootstrap.sh
+bootstrap: $(VENV)/.installed ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com
+	@ALERT_EMAIL="$(ALERT_EMAIL)" $(VENV)/bin/ansible-playbook ansible/bootstrap.yml
 
-# ====================== RELEASE ======================= #
+.PHONY: bootstrap-check
+bootstrap-check: $(VENV)/.installed ## Bootstrap dry run: plan ONLY, changes nothing
+	@ALERT_EMAIL="$(ALERT_EMAIL)" $(VENV)/bin/ansible-playbook ansible/bootstrap.yml --check
+
+.PHONY: smoke
+smoke: $(VENV)/.installed ## Live checks: site, ArgoCD, lockdown (AWS credentials, TF_STATE_BUCKET)
+	@[ -n "$${TF_STATE_BUCKET:-}" ] || { echo "Set TF_STATE_BUCKET (bucket from make bootstrap)"; exit 1; }
+	$(VENV)/bin/ansible-playbook ansible/smoke.yml
+
+# Release
 
 .PHONY: version
 version: ## Show current version

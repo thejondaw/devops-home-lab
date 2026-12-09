@@ -32,7 +32,7 @@ mock_provider "aws" {
 mock_provider "random" {}
 
 variables {
-  name                      = "devops-lab-prod"
+  name                      = "devops-home-lab-prod"
   vpc_id                    = "vpc-123"
   public_subnet_ids         = ["subnet-1", "subnet-2"]
   backend_security_group_id = "sg-cluster"
@@ -60,7 +60,6 @@ run "cloudfront_only" {
   }
 }
 
-# Test - HTTPS & caching
 run "cloudfront" {
   command = plan
 

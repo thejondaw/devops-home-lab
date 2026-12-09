@@ -1,10 +1,3 @@
-# Variable - AWS Region
-variable "region" {
-  description = "AWS Region"
-  type        = string
-}
-
-# Variable - Environment
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -15,15 +8,7 @@ variable "environment" {
   }
 }
 
-# Variable - S3 Bucket - Terraform State
-variable "state_bucket" {
-  description = "S3 bucket with terraform state of other components"
-  type        = string
-}
 
-# ===================== TARGET ======================= #
-
-# Variable - Target Configuration
 variable "target" {
   description = "Application behind ALB: pod port & health check path"
   type = object({
@@ -32,9 +17,6 @@ variable "target" {
   })
 }
 
-# ==================== CLOUDFRONT ==================== #
-
-# Variable - CloudFront Configuration
 variable "cloudfront_configuration" {
   description = "CloudFront settings: price class & paths with static content (cached)"
   type = object({
@@ -42,4 +24,21 @@ variable "cloudfront_configuration" {
     static_paths = optional(list(string), [])
   })
   default = {}
+}
+
+# From dependencies (terragrunt.hcl)
+
+variable "vpc_id" {
+  description = "VPC ID (network)"
+  type        = string
+}
+
+variable "public_subnet_ids" {
+  description = "Public subnets for ALB (network)"
+  type        = list(string)
+}
+
+variable "cluster_security_group_id" {
+  description = "EKS cluster security group - ALB targets (eks)"
+  type        = string
 }

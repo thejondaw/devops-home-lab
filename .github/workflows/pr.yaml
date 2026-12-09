@@ -1,8 +1,4 @@
-# Pull Request hygiene
-#
-# - Title follows Conventional Commits: PRs into develop are squash-merged, title becomes the commit message
-# - Labels: area (by changed paths) & type (by title) - used to group release notes (.github/release.yml)
-# - Dependency review: vulnerable or badly licensed dependencies ADDED by this PR (report in PR comment)
+# PR hygiene: Conventional Commits title (becomes squash commit), labels, dependency review
 name: Pull Request
 
 on:
@@ -36,13 +32,13 @@ jobs:
             chore
             revert
           requireScope: false
-          subjectPattern: ^(?![A-Z]).+$
-          subjectPatternError: Subject "{subject}" must start with a lowercase letter
+          subjectPattern: ^[A-Z].*[^.]$
+          subjectPatternError: Subject "{subject}" must start with a capital letter, no period at the end
 
   labels:
     name: Labels
     runs-on: ubuntu-latest
-    # Fork PRs get read-only token - labels can't be set
+    # Fork PRs get read-only token
     if: github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
@@ -81,7 +77,7 @@ jobs:
       contents: read
       pull-requests: write # Summary comment
     steps:
-      # Warn only: applications are kept as delivered (ADR-0002) - new risks are visible in PR comment
+      # Warn ONLY (ADR-0002)
       - name: Review new dependencies
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:

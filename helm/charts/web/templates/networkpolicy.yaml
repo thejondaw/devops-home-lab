@@ -11,8 +11,7 @@ spec:
       {{- include "web.selectorLabels" . | nindent 6 }}
   policyTypes:
     - Ingress
-  # ALB (target type: ip) sends traffic directly to pod IP - allow app port,
-  # exposure is controlled by security groups: CloudFront -> ALB -> pods
+  # ALB (target ip) hits pod IP directly. Exposure via SGs: CloudFront -> ALB -> pods
   ingress:
     - ports:
         - port: {{ .Values.service.targetPort }}

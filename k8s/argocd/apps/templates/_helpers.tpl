@@ -3,7 +3,7 @@ Common Application settings: finalizer, destination & sync policy
 */}}
 {{- define "apps.finalizers" -}}
 finalizers:
-  # Delete app resources (TargetGroupBinding deregisters pods) before Application itself
+  # Delete resources BEFORE Application - TargetGroupBinding deregisters pods
   - resources-finalizer.argocd.argoproj.io
 {{- end }}
 
@@ -20,7 +20,6 @@ syncPolicy:
     selfHeal: true
   syncOptions:
     - CreateNamespace=true
-  # Namespace - Pod Security Standards "restricted"
   managedNamespaceMetadata:
     labels:
       environment: {{ .Values.environment }}

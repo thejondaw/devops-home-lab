@@ -1,10 +1,4 @@
-# Set - AWS Region
-region = "us-east-2"
-
-# Set - Environment - Name
-environment = "prod"
-
-# Set - VPC & Subnets - Configuration (one subnet per tier in each AZ)
+# One subnet per tier in each AZ
 vpc_configuration = {
   cidr = "10.0.0.0/16"
   azs  = ["us-east-2a", "us-east-2b"]

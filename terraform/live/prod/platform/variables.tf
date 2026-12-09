@@ -1,10 +1,8 @@
-# Variable - AWS Region
 variable "region" {
   description = "AWS Region"
   type        = string
 }
 
-# Variable - Environment
 variable "environment" {
   description = "Environment name (dev, stage, prod)"
   type        = string
@@ -15,23 +13,21 @@ variable "environment" {
   }
 }
 
-# Variable - S3 Bucket - Terraform State
-variable "state_bucket" {
-  description = "S3 bucket with terraform state of other components"
-  type        = string
-}
 
-# ===================== IMAGES ======================= #
-
-# Variable - Image Registry
 variable "image_registry" {
   description = "Container registry with application images (<registry>/api, <registry>/web) - public GHCR, no pull secret"
   type        = string
 }
 
-# ===================== GITOPS ======================= #
+variable "karpenter" {
+  description = "Karpenter overrides - null = module default (modules/platform)"
+  type = object({
+    ami_alias = optional(string)
+    cpu_limit = optional(number)
+  })
+  default = {}
+}
 
-# Variable - GitOps Source
 variable "gitops" {
   description = "Git repository with ArgoCD App of Apps chart"
   type = object({
@@ -39,4 +35,50 @@ variable "gitops" {
     target_revision = optional(string, "main")
     path            = optional(string, "k8s/argocd/apps")
   })
+}
+
+# From dependencies (terragrunt.hcl)
+
+variable "vpc_id" {
+  description = "VPC ID (network)"
+  type        = string
+}
+
+variable "app_subnet_ids" {
+  description = "Private app subnets - Karpenter nodes (network)"
+  type        = list(string)
+}
+
+variable "cluster_security_group_id" {
+  description = "EKS cluster security group - Karpenter nodes (eks)"
+  type        = string
+}
+
+variable "cluster" {
+  description = "EKS cluster access for helm & kubectl providers (eks)"
+  type = object({
+    name                  = string
+    endpoint              = string
+    certificate_authority = string
+  })
+}
+
+variable "database" {
+  description = "RDS connection data for apps (database)"
+  type = object({
+    host       = string
+    port       = number
+    name       = string
+    secret_arn = string
+  })
+}
+
+variable "app_url" {
+  description = "Public CloudFront URL (edge)"
+  type        = string
+}
+
+variable "target_group_arn" {
+  description = "Target group for TargetGroupBinding (edge)"
+  type        = string
 }
