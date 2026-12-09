@@ -58,9 +58,9 @@ Source of truth: [`VERSION`](../VERSION). `make bump VERSION=x.y.z` updates it e
 git switch develop && git pull
 git switch -c release/1.2.0
 make bump VERSION=1.2.0
-git commit -am "chore(release): 1.2.0"
+git commit -am "chore(release): Release 1.2.0"
 git push -u origin release/1.2.0
-gh pr create --base main --title "chore(release): 1.2.0" --body "Release 1.2.0"
+gh pr create --base main --title "chore(release): Release 1.2.0" --body "Release 1.2.0"
 ```
 
 1. Every push builds `1.2.0-rc.<sha>` images. Fixes ONLY (`fix/*` PRs into release branch).
@@ -75,7 +75,7 @@ gh pr create --base main --title "chore(release): 1.2.0" --body "Release 1.2.0"
 git switch main && git pull
 git switch -c hotfix/1.2.1
 make bump VERSION=1.2.1
-git commit -am "chore(release): 1.2.1"
+git commit -am "chore(release): Release 1.2.1"
 git commit -am "fix(api): Handle empty database response"
 git push -u origin hotfix/1.2.1
 gh pr create --base main --title "fix: Hotfix 1.2.1"
