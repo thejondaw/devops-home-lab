@@ -41,3 +41,14 @@ variable "admin_principal_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "viewer_principal_arns" {
+  description = "IAM roles with read-only cluster access (CI plan)"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(setintersection(var.viewer_principal_arns, var.admin_principal_arns)) == 0
+    error_message = "Principal can NOT be admin and viewer - one access entry per principal."
+  }
+}

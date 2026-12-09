@@ -81,6 +81,7 @@ tf-live: ## Terragrunt config & live roots (NO AWS - mock outputs, no backend)
 		echo "== $$dir"; \
 		terraform -chdir=$$dir init -backend=false -input=false -lockfile=readonly > /dev/null; \
 		terraform -chdir=$$dir validate; \
+		[ ! -d $$dir/tests ] || terraform -chdir=$$dir test; \
 	done
 
 # Read-only, NO state lock. Empty env - next layers plan on mock outputs

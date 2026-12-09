@@ -19,7 +19,7 @@ network -> eks -> database, edge -> platform, monitoring
 
 | Layer | Resources |
 | --- | --- |
-| `global` | GitHub OIDC role, SNS alerts, budget. NEVER destroyed, $0 |
+| `global` | GitHub OIDC CI roles (apply, plan, audit), SNS alerts, budget. NEVER destroyed, $0 |
 | `network` | VPC, public / app / database subnets in 2 AZs, fck-nat, default SG deny-all |
 | `eks` | EKS 1.36, 2 SPOT system nodes (managed group), add-ons: VPC CNI (NetworkPolicy), CoreDNS, kube-proxy, Pod Identity, metrics-server, EBS CSI, CloudWatch |
 | `database` | RDS, parameter group, SG, log groups |
@@ -42,6 +42,8 @@ network -> eks -> database, edge -> platform, monitoring
 | Area | How |
 | --- | --- |
 | Credentials | NONE static: GitHub -> AWS via OIDC, pods -> AWS via Pod Identity |
+| CI roles | By OIDC subject ([ADR-0010](adr/0010-ci-roles-by-oidc-subject.md)): `plan` read-only (any branch), `apply` admin ONLY via environment `prod` (reviewers, `main`) or `nightly` (`develop`), `audit` SecurityAudit (Prowler) |
+| Account audit | Prowler CIS 7.0 weekly - report artifact & summary |
 | Secrets | RDS password by AWS -> External Secrets -> Secret. Reloader restarts on rotation |
 | Network | ALB ONLY from CloudFront, RDS ONLY from EKS, nodes & DB private |
 | Supply chain | Actions pinned by SHA, images by digest, provenance & SBOM, Renovate |
@@ -74,4 +76,5 @@ network -> eks -> database, edge -> platform, monitoring
 `make bootstrap` ONCE ([ansible/bootstrap.yml](../ansible/bootstrap.yml)), then Infrastructure workflow, then `make smoke` ([ansible/smoke.yml](../ansible/smoke.yml)) - CI runs it after apply.
 
 - State bucket `devops-home-lab-tfstate-<account-id>` from `TF_STATE_BUCKET` (`terraform/live/root.hcl`) - NO account data in Git
-- Repo variables: `AWS_ROLE_ARN` (CI role), `TF_STATE_BUCKET`, `ADMIN_PRINCIPAL_ARNS` (kubectl access)
+- Repo variables: `AWS_APPLY_ROLE_ARN`, `AWS_PLAN_ROLE_ARN`, `AWS_AUDIT_ROLE_ARN`, `TF_STATE_BUCKET`, `ADMIN_PRINCIPAL_ARNS` (kubectl access)
+- Environment `nightly` (`develop` ONLY, NO reviewers) - nightly destroy assumes apply role through it

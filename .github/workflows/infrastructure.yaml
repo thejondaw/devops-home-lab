@@ -1,6 +1,7 @@
-# Infrastructure: plan | apply | destroy ALL layers - Terragrunt orders them by dependencies. Manual ONLY, prod needs approval
+# Infrastructure: plan | apply | destroy ALL layers - Terragrunt orders them by dependencies. Manual ONLY
+# Roles by subject (ADR-0010): plan - read-only, any branch. apply/destroy - environment prod (reviewers), nightly (develop)
 # Nightly destroy - forgotten cluster doesn't cost for a month. Off: variable NIGHTLY_DESTROY=false
-# "global" layer NOT here - make bootstrap (CI role lives there)
+# "global" layer NOT here - make bootstrap (CI roles live there)
 name: Infrastructure
 
 on:
@@ -41,9 +42,48 @@ env:
   ANSIBLE_CONFIG: ${{ github.workspace }}/ansible/ansible.cfg
 
 jobs:
-  terraform:
+  # NO environment - read-only role, NO approval wait
+  plan:
+    name: plan ${{ inputs.environment }}
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'plan'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC -> AWS
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - name: Check configuration
+        if: vars.AWS_PLAN_ROLE_ARN == '' || vars.TF_STATE_BUCKET == ''
+        run: |
+          echo "::error::No AWS_PLAN_ROLE_ARN / TF_STATE_BUCKET - make bootstrap"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup IaC
+        uses: ./.github/actions/setup-iac
+        with:
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+
+      # Read ONLY role - NO state lock. Empty env: next layers use mock_outputs
+      - name: Terragrunt plan
+        run: terragrunt run --all --working-dir "terraform/live/$ENVIRONMENT" -- plan -lock=false
+
+  # Environment prod: required reviewers + main ONLY - ONLY subject the apply role trusts
+  deploy:
     name: ${{ inputs.action }} ${{ inputs.environment }}
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.action != 'plan'
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
@@ -54,9 +94,9 @@ jobs:
       ENVIRONMENT: ${{ inputs.environment }}
     steps:
       - name: Check configuration
-        if: vars.AWS_ROLE_ARN == '' || vars.TF_STATE_BUCKET == ''
+        if: vars.AWS_APPLY_ROLE_ARN == '' || vars.TF_STATE_BUCKET == ''
         run: |
-          echo "::error::No AWS_ROLE_ARN / TF_STATE_BUCKET - make bootstrap"
+          echo "::error::No AWS_APPLY_ROLE_ARN / TF_STATE_BUCKET - make bootstrap"
           exit 1
 
       - name: Checkout
@@ -64,48 +104,27 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - name: Setup IaC
+        uses: ./.github/actions/setup-iac
         with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-
-      - name: Setup Terragrunt
-        uses: ./.github/actions/install-tool
-        with:
-          binary: terragrunt
-          url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/terragrunt_linux_amd64
-          checksums-url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/SHA256SUMS
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          ansible: "true"
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
-
-      - name: Setup Python
-        if: inputs.action != 'plan'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13" # ansible-core 2.22 needs >= 3.13
-
-      - name: Install Ansible
-        if: inputs.action != 'plan'
-        run: |
-          pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
-          ansible-galaxy collection install -r ansible/requirements.yml
+          role-duration-seconds: 7200 # Apply ~40 min - token must outlive it
 
       # Karpenter nodes NOT in state - else VPC delete hangs
       - name: Remove Karpenter nodes
         if: inputs.action == 'destroy'
         run: ansible-playbook ansible/pre-destroy.yml
 
-      # Plan on empty env: next layers use mock_outputs (terragrunt.hcl)
       - name: Terragrunt ${{ inputs.action }}
-        run: |
-          args=()
-          [ "$ACTION" = plan ] && args=(-lock=false)
-          terragrunt run --all --working-dir "terraform/live/$ENVIRONMENT" -- "$ACTION" "${args[@]}"
+        run: terragrunt run --all --working-dir "terraform/live/$ENVIRONMENT" -- "$ACTION"
 
       - name: Access summary
         if: inputs.action == 'apply'
@@ -135,8 +154,9 @@ jobs:
 
   nightly-destroy:
     name: Nightly destroy
-    if: github.event_name == 'schedule' && vars.AWS_ROLE_ARN != '' && vars.TF_STATE_BUCKET != '' && vars.NIGHTLY_DESTROY != 'false'
+    if: github.event_name == 'schedule' && vars.AWS_APPLY_ROLE_ARN != '' && vars.TF_STATE_BUCKET != '' && vars.NIGHTLY_DESTROY != 'false'
     runs-on: ubuntu-latest
+    environment: nightly # develop ONLY, NO reviewers - cron can NOT wait for approval
     permissions:
       contents: read
       id-token: write # OIDC -> AWS
@@ -146,8 +166,9 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+          role-duration-seconds: 7200
 
       - name: Check if environment is up
         id: check
@@ -166,32 +187,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Terraform
+      - name: Setup IaC
         if: steps.check.outputs.up == 'true'
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        uses: ./.github/actions/setup-iac
         with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-
-      - name: Setup Terragrunt
-        if: steps.check.outputs.up == 'true'
-        uses: ./.github/actions/install-tool
-        with:
-          binary: terragrunt
-          url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/terragrunt_linux_amd64
-          checksums-url: https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/SHA256SUMS
-
-      - name: Setup Python
-        if: steps.check.outputs.up == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13" # ansible-core 2.22 needs >= 3.13
-
-      - name: Install Ansible
-        if: steps.check.outputs.up == 'true'
-        run: |
-          pip install --quiet --disable-pip-version-check --require-hashes -r ansible/requirements.txt
-          ansible-galaxy collection install -r ansible/requirements.yml
+          terraform-version: ${{ env.TF_VERSION }}
+          terragrunt-version: ${{ env.TG_VERSION }}
+          ansible: "true"
 
       - name: Remove Karpenter nodes
         if: steps.check.outputs.up == 'true'

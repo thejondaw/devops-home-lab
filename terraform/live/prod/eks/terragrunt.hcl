@@ -7,7 +7,10 @@ dependency "global" {
   config_path = "../../global"
 
   mock_outputs = {
-    github_actions_role_arn = "arn:aws:iam::123456789012:role/mock"
+    ci_role_arns = {
+      apply = "arn:aws:iam::123456789012:role/mock-apply"
+      plan  = "arn:aws:iam::123456789012:role/mock-plan"
+    }
   }
   mock_outputs_allowed_terraform_commands = include.root.locals.mock_commands
 }
@@ -22,6 +25,7 @@ dependency "network" {
 }
 
 inputs = {
-  github_actions_role_arn = dependency.global.outputs.github_actions_role_arn
-  subnet_ids              = dependency.network.outputs.subnet_ids.app
+  ci_apply_role_arn = dependency.global.outputs.ci_role_arns.apply
+  ci_plan_role_arn  = dependency.global.outputs.ci_role_arns.plan
+  subnet_ids        = dependency.network.outputs.subnet_ids.app
 }
