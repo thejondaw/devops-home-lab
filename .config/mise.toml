@@ -1,0 +1,11 @@
+# Workstation CLIs, pinned - same versions as CI. Install: mise install
+[tools]
+aws-cli = "2.43.4"
+gh = "2.106.1"
+kubectl = "1.36.7" # EKS 1.36 - kubectl within ONE minor
+python = "3.13.18" # ansible-core 2.22 needs >= 3.13, make creates .venv from it
+terraform = "1.15.3" # Same as TF_VERSION in workflows
+terragrunt = "1.2.4" # Same as TG_VERSION in workflows
+
+[settings]
+python.compile = false # Prebuilt Python everywhere - NO compiler needed (NixOS: needs nix-ld)
