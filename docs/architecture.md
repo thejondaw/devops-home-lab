@@ -19,7 +19,7 @@ network -> eks -> database, edge -> platform, monitoring
 
 | Layer | Resources |
 | --- | --- |
-| `global` | GitHub OIDC CI roles (apply, plan, audit), SNS alerts, budget. NEVER destroyed, $0 |
+| `global` | GitHub OIDC CI roles (apply, plan, audit), S3 account Block Public Access, SNS alerts, budget. NEVER destroyed, $0 |
 | `network` | VPC, public / app / database subnets in 2 AZs, fck-nat, default SG deny-all |
 | `eks` | EKS 1.36, 2 SPOT system nodes (managed group), add-ons: VPC CNI (NetworkPolicy), CoreDNS, kube-proxy, Pod Identity, metrics-server, EBS CSI, CloudWatch |
 | `database` | RDS, parameter group, SG, log groups |
@@ -44,6 +44,7 @@ network -> eks -> database, edge -> platform, monitoring
 | Credentials | NONE static: GitHub -> AWS via OIDC, pods -> AWS via Pod Identity |
 | CI roles | By OIDC subject ([ADR-0010](adr/0010-ci-roles-by-oidc-subject.md)): `plan` read-only (any branch), `apply` admin ONLY via environment `prod` (reviewers, `main`) or `nightly` (`develop`), `audit` SecurityAudit (Prowler) |
 | Account audit | Prowler CIS 7.0 weekly - report artifact & summary |
+| Account guardrails | S3 Block Public Access on account level - NO bucket can go public |
 | Secrets | RDS password by AWS -> External Secrets -> Secret. Reloader restarts on rotation |
 | Network | ALB ONLY from CloudFront, RDS ONLY from EKS, nodes & DB private |
 | Supply chain | Actions pinned by SHA, images by digest, provenance & SBOM, Renovate |

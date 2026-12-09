@@ -105,6 +105,14 @@ resource "aws_iam_role_policy_attachment" "ci" {
   policy_arn = each.value.arn
 }
 
+# Account-wide: NO bucket goes public, even by mistake. Nothing here needs public S3 (Prowler CIS)
+resource "aws_s3_account_public_access_block" "this" {
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
 # Global - email subscription survives environment recreation
 resource "aws_sns_topic" "alerts" {
   name = "devops-home-lab-alerts"
