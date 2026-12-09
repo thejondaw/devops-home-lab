@@ -92,7 +92,7 @@ jobs:
             exit 0
           fi
           gh pr create --base develop --head main \
-            --title "chore(release): back-merge v$VERSION into develop" \
+            --title "chore(release): Back-merge v$VERSION into develop" \
             --label maintenance \
             --body "Brings release \`v$VERSION\` (version bump, release & hotfix fixes) back into \`develop\`.
 
