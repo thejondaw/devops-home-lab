@@ -1,4 +1,4 @@
-# Who can assume which CI role. Mocked AWS - "terraform test" in terraform/live/global
+# Who can assume which CI role, account guardrails. Mocked AWS - "terraform test" in terraform/live/global
 
 mock_provider "aws" {}
 
@@ -43,3 +43,18 @@ run "plan_and_audit_not_admin" {
     error_message = "Expected 4 policy attachments: apply 1, plan 1, audit 2."
   }
 }
+
+run "account_s3_never_public" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      aws_s3_account_public_access_block.this.block_public_acls,
+      aws_s3_account_public_access_block.this.block_public_policy,
+      aws_s3_account_public_access_block.this.ignore_public_acls,
+      aws_s3_account_public_access_block.this.restrict_public_buckets,
+    ])
+    error_message = "ALL 4 account-level S3 Block Public Access settings must be on."
+  }
+}
+
