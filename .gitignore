@@ -45,3 +45,6 @@ helm/charts/*/charts/
 # Security scanner reports
 *.sarif
 reports/
+
+# Live reports (make kube-bench)
+/kube-bench/

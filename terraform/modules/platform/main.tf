@@ -335,6 +335,42 @@ resource "helm_release" "kyverno" {
   depends_on = [helm_release.aws_lb_controller]
 }
 
+# Runtime detection on EVERY node (ADR-0013). JSON to stdout -> Container Insights -> metric filter & alarm (monitoring)
+# modern eBPF - NO kernel module, works on AL2023 & Bottlerocket
+resource "helm_release" "falco" {
+  name       = "falco"
+  repository = "https://falcosecurity.github.io/charts"
+  chart      = "falco"
+  version    = var.chart_versions.falco
+
+  atomic           = true
+  namespace        = "falco"
+  create_namespace = true
+
+  values = [<<-EOF
+    driver:
+      kind: modern_ebpf
+    falco:
+      json_output: true
+      json_include_output_property: true
+      priority: notice # Default debug - noise & log cost
+    falcoctl:
+      artifact:
+        follow:
+          enabled: false # Rules fixed at install - NO silent changes mid-run
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  EOF
+  ]
+
+  depends_on = [helm_release.aws_lb_controller]
+}
+
 locals {
   image_prefix = trimsuffix(var.image_signing.images, "*") # ghcr.io/<owner>/<repo>/
 }

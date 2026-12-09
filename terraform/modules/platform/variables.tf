@@ -38,6 +38,8 @@ variable "chart_versions" {
     karpenter = optional(string, "1.15.4")
     # renovate: datasource=helm depName=kyverno registryUrl=https://kyverno.github.io/kyverno
     kyverno = optional(string, "3.10.0")
+    # renovate: datasource=helm depName=falco registryUrl=https://falcosecurity.github.io/charts
+    falco = optional(string, "9.2.2")
   })
   default = {}
 }

@@ -28,7 +28,7 @@ DevSecOps pipeline with two rules:
 | SAST | CodeQL, Semgrep, SonarQube | application code | - | report |
 | SCA | npm audit, Dependency Review | application dependencies | - | report |
 | Container | Trivy image | built images | - | report |
-| DAST | OWASP ZAP baseline | running stack (docker compose) | - | report |
+| DAST | OWASP ZAP baseline | running stack (docker compose), live site after apply ([ADR-0013](0013-runtime-security.md)) | - | report |
 | Supply chain | SBOM (CycloneDX) & build provenance attestations | published images | - | - |
 
 - tfsec is not used separately: it was merged into Trivy (`trivy config`), which is already in the pipeline

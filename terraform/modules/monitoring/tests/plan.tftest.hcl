@@ -17,8 +17,19 @@ run "defaults" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.this) == 12
-    error_message = "Expected 12 alarms."
+    condition     = length(aws_cloudwatch_metric_alarm.this) == 13
+    error_message = "Expected 13 alarms."
+  }
+
+  # Falco JSON alerts ONLY - info lines & app logs NOT counted (checked with aws logs test-metric-filter)
+  assert {
+    condition     = aws_cloudwatch_log_metric_filter.falco.log_group_name == "/aws/containerinsights/devops-home-lab-prod/application" && strcontains(aws_cloudwatch_log_metric_filter.falco.pattern, "container_name = \"falco\"")
+    error_message = "Falco filter must read Container Insights application logs of falco container."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.this["runtime-falco-alert"].metric_name == aws_cloudwatch_log_metric_filter.falco.metric_transformation[0].name && aws_cloudwatch_metric_alarm.this["runtime-falco-alert"].namespace == aws_cloudwatch_log_metric_filter.falco.metric_transformation[0].namespace
+    error_message = "Falco alarm must watch metric from Falco filter."
   }
 
   assert {

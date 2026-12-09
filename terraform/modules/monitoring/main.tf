@@ -1,6 +1,9 @@
 locals {
   t = var.thresholds
 
+  security_namespace = "DevopsHomeLab/Security"
+  falco_log_group    = "/aws/containerinsights/${var.cluster_name}/application"
+
   alb_dimensions = {
     LoadBalancer = var.alb.arn_suffix
     TargetGroup  = var.alb.target_group_arn_suffix
@@ -155,6 +158,20 @@ locals {
       periods     = 3
       missing     = "notBreaching"
     }
+    # ==================== SECURITY ==================== #
+
+    "runtime-falco-alert" = {
+      description = "Falco detected suspicious activity - Logs Insights on ${local.falco_log_group}: filter kubernetes.container_name = 'falco'"
+      namespace   = local.security_namespace
+      metric      = "FalcoAlerts"
+      statistic   = "Sum"
+      dimensions  = {}
+      operator    = "GreaterThanThreshold"
+      threshold   = 0
+      period      = 300
+      periods     = 1
+      missing     = "notBreaching"
+    }
     "db-many-connections" = {
       description = "RDS connections above ${local.t.db_max_connections} (API opens new pool per request)"
       namespace   = "AWS/RDS"
@@ -167,6 +184,22 @@ locals {
       periods     = 1
       missing     = "notBreaching"
     }
+  }
+}
+
+# ================ FALCO -> METRIC ================== #
+
+# Falco alert = JSON line with output_fields. Startup & info lines have none. Merged (log_processed) or raw (log) - both match
+resource "aws_cloudwatch_log_metric_filter" "falco" {
+  name           = "${var.name}-falco-alerts"
+  log_group_name = local.falco_log_group
+  pattern        = "{ $.kubernetes.container_name = \"falco\" && ($.log = \"*output_fields*\" || $.log_processed.rule = \"*\") }"
+
+  metric_transformation {
+    name          = "FalcoAlerts"
+    namespace     = local.security_namespace
+    value         = "1"
+    default_value = "0"
   }
 }
 

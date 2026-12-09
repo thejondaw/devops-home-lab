@@ -84,6 +84,7 @@ make up
 | `make sast` | App code report (Semgrep, npm audit) |
 | `make bootstrap ALERT_EMAIL=` | One-time AWS setup (`bootstrap-check` - dry run) |
 | `make smoke` | Live checks: site, ArgoCD, lockdown |
+| `make kube-bench` | CIS EKS benchmark on live cluster - report in `kube-bench/` |
 | `make bump VERSION=x.y.z` | Version everywhere (release branch) |
 | `make help` | All targets |
 
@@ -137,7 +138,9 @@ docs/               Architecture, ADRs, diagrams
 | hadolint | Dockerfiles - block | CI |
 | CodeQL, Semgrep, SonarQube | SAST - report | CI, CodeQL workflow |
 | npm audit, Dependency Review | SCA - report | CI, PR workflow |
-| OWASP ZAP | DAST - report | CI (E2E) |
+| OWASP ZAP | DAST - report | CI (E2E), Infrastructure workflow (live site) |
+| Falco | Runtime detection on every node -> CloudWatch alarm -> email | Terraform (platform layer) |
+| kube-bench | CIS EKS benchmark - report | Ansible, Infrastructure workflow |
 | Renovate | Dependency updates (NOT app npm) | Renovate app |
 | Docker Compose | Local stack, E2E | make, CI |
 
