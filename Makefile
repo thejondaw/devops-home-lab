@@ -58,7 +58,7 @@ app-build: ## Build Docker images (devops-home-lab/<app>:local)
 .PHONY: tf-fmt
 tf-fmt: ## Format Terraform & Terragrunt code
 	terraform fmt -recursive terraform
-	terragrunt hcl fmt --working-dir terraform/live
+	terragrunt hcl fmt --exclude-dir .terraform --working-dir terraform/live # NOT downloaded modules
 
 .PHONY: tf-lint
 tf-lint: ## TFLint
@@ -95,7 +95,7 @@ plan: ## Plan ALL prod layers (AWS credentials, TF_STATE_BUCKET)
 security: ## Blocking checks: secrets (gitleaks), IaC (Checkov, Trivy), Dockerfiles, workflows
 	gitleaks git --redact --exit-code 1 .
 	checkov --config-file .checkov.yaml
-	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --skip-dirs .venv --exit-code 1 .
+	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --skip-dirs .venv --skip-dirs '**/.terraform' --skip-dirs '**/.terragrunt-cache' --exit-code 1 . # Local downloads - NOT ours
 	hadolint apps/*/Dockerfile
 	actionlint
 	zizmor --min-severity medium .github/workflows
@@ -144,7 +144,7 @@ ansible-install: $(VENV)/.installed ## Python venv & collections for Ansible (pi
 .PHONY: ansible-lint
 ansible-lint: $(VENV)/.installed ## ansible-lint (production profile) & syntax check
 	ansible-lint ansible/
-	@for p in ansible/bootstrap.yml ansible/smoke.yml; do $(VENV)/bin/ansible-playbook --syntax-check $$p; done
+	@for p in ansible/bootstrap.yml ansible/smoke.yml ansible/pre-destroy.yml; do $(VENV)/bin/ansible-playbook --syntax-check $$p; done
 
 .PHONY: bootstrap
 bootstrap: $(VENV)/.installed ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com

@@ -1,3 +1,5 @@
 # CI ONLY - renders optional templates
 targetGroupBinding:
   targetGroupARN: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/devops-home-lab-prod-tg/0123456789abcdef
+nodeSelector:
+  karpenter.sh/nodepool: apps

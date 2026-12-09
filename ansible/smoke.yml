@@ -70,6 +70,42 @@
             app_ns.resources | length != 1
             or app_ns.resources[0].metadata.labels['pod-security.kubernetes.io/enforce'] | default('') != 'restricted'
 
+        - name: HPA for every app
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            api_version: autoscaling/v2
+            kind: HorizontalPodAutoscaler
+            namespace: "{{ app_namespace }}"
+          register: hpas
+          failed_when: hpas.resources | map(attribute='metadata.name') | sort != ['api', 'web']
+
+        # Apps pinned to Karpenter NodePool - managed nodes = system ONLY
+        - name: Karpenter nodes
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            kind: Node
+            label_selectors: [karpenter.sh/nodepool=apps]
+          register: karpenter_nodes
+
+        - name: App pods
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            kind: Pod
+            namespace: "{{ app_namespace }}"
+            field_selectors: [status.phase=Running]
+          register: app_pods
+
+        - name: App pods run ONLY on Karpenter nodes
+          vars:
+            karpenter_node_names: "{{ karpenter_nodes.resources | map(attribute='metadata.name') | list }}"
+            pod_node_names: "{{ app_pods.resources | map(attribute='spec.nodeName') | unique | list }}"
+          ansible.builtin.assert:
+            that:
+              - pod_node_names | length > 0
+              - pod_node_names | difference(karpenter_node_names) | length == 0
+            fail_msg: "App pods on non-Karpenter nodes: {{ pod_node_names | difference(karpenter_node_names) }}"
+            quiet: true
+
         # ===== Public path: CloudFront -> ALB -> web -> api -> RDS ===== #
 
         - name: Site shows time from database

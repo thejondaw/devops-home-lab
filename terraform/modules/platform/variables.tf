@@ -34,6 +34,8 @@ variable "chart_versions" {
     external_secrets = optional(string, "2.15.0")
     # renovate: datasource=helm depName=reloader registryUrl=https://stakater.github.io/stakater-charts
     reloader = optional(string, "2.2.21")
+    # renovate: datasource=docker depName=public.ecr.aws/karpenter/karpenter
+    karpenter = optional(string, "1.15.4")
   })
   default = {}
 }
@@ -51,4 +53,20 @@ variable "apps_values" {
   description = "Values for App of Apps chart - infrastructure data for applications (DB host, secret ARN, etc.)"
   type        = any
   default     = {}
+}
+
+variable "karpenter" {
+  description = "Karpenter nodes for apps: where they live, AMI, max total vCPU"
+  type = object({
+    subnet_ids        = list(string)
+    security_group_id = string
+    # By hand: SSM /aws/service/eks/optimized-ami/<k8s>/amazon-linux-2023/x86_64/standard/recommended/release_version
+    ami_alias = optional(string, "al2023@v20261204")
+    cpu_limit = optional(number, 8)
+  })
+
+  validation {
+    condition     = length(var.karpenter.subnet_ids) > 0
+    error_message = "Karpenter needs at least one subnet."
+  }
 }
