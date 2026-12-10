@@ -58,10 +58,11 @@
               - --output=text
           vars:
             # ONLY RestoreDBInstanceFromDBSnapshot params - raw metadata fails: DBSnapshotIdentifier (from ARN), DBName (from snapshot),
-            # IOPS (gp3 < 400 GB), Port "0" (DbInstancePort - real port in endpoint)
+            # IOPS (gp3 < 400 GB), Port "0" (DbInstancePort - real port in endpoint).
+            # NO EnableCloudwatchLogsExports: RDS creates log group that OUTLIVES temp instance
             restore_keys: [DBInstanceClass, DBSubnetGroupName, VpcSecurityGroupIds, DBParameterGroupName, OptionGroupName, AvailabilityZone,
                            StorageType, AllocatedStorage, Engine, LicenseModel, PubliclyAccessible, AutoMinorVersionUpgrade, CopyTagsToSnapshot,
-                           DeletionProtection, EnableIAMDatabaseAuthentication, EnableCloudwatchLogsExports]
+                           DeletionProtection, EnableIAMDatabaseAuthentication]
             restore_metadata: >-
               {{ metadata.stdout | from_json | dict2items | selectattr('key', 'in', restore_keys) | items2dict
                  | combine({'DBInstanceIdentifier': restored_id, 'MultiAZ': 'false', 'Port': db.instances[0].endpoint.port | string}) }}
