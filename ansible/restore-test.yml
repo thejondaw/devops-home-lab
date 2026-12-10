@@ -53,9 +53,18 @@
               - --recovery-point-arn={{ recovery_point_arn }}
               - --iam-role-arn={{ backup.role_arn }}
               - --resource-type=RDS
-              - "--metadata={{ metadata.stdout | from_json | combine({'DBInstanceIdentifier': restored_id, 'MultiAZ': 'false'}) | to_json }}"
+              - "--metadata={{ restore_metadata | to_json }}"
               - --query=RestoreJobId
               - --output=text
+          vars:
+            # ONLY RestoreDBInstanceFromDBSnapshot params - raw metadata fails: DBSnapshotIdentifier (from ARN), DBName (from snapshot),
+            # IOPS (gp3 < 400 GB), Port "0" (DbInstancePort - real port in endpoint)
+            restore_keys: [DBInstanceClass, DBSubnetGroupName, VpcSecurityGroupIds, DBParameterGroupName, OptionGroupName, AvailabilityZone,
+                           StorageType, AllocatedStorage, Engine, LicenseModel, PubliclyAccessible, AutoMinorVersionUpgrade, CopyTagsToSnapshot,
+                           DeletionProtection, EnableIAMDatabaseAuthentication, EnableCloudwatchLogsExports]
+            restore_metadata: >-
+              {{ metadata.stdout | from_json | dict2items | selectattr('key', 'in', restore_keys) | items2dict
+                 | combine({'DBInstanceIdentifier': restored_id, 'MultiAZ': 'false', 'Port': db.instances[0].endpoint.port | string}) }}
           register: restore_job
           changed_when: true
 
@@ -128,8 +137,8 @@
                               value: "{{ restored.instances[0].endpoint.address }}"
                             - name: PGUSER
                               value: "{{ restored.instances[0].master_username }}"
-                            - name: PGDATABASE
-                              value: "{{ restored.instances[0].db_name }}"
+                            - name: PGDATABASE # Restored from snapshot - SAME as source
+                              value: "{{ db.instances[0].db_name }}"
                             - name: PGSSLMODE
                               value: require
                           envFrom:
@@ -180,8 +189,7 @@
             region: "{{ region }}"
             db_instance_identifier: "{{ restored_id }}"
             state: absent
-            skip_final_snapshot: true
-            delete_automated_backups: true
+            skip_final_snapshot: true # Automated backups go too - API default
             wait: true
 
         - name: Remove kubeconfig
