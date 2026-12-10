@@ -90,6 +90,5 @@
         region: "{{ region }}"
         db_instance_identifier: "{{ db.stdout }}-restore-test"
         state: absent
-        skip_final_snapshot: true
-        delete_automated_backups: true
+        skip_final_snapshot: true # Automated backups go too - API default
         wait: true
