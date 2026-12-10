@@ -19,12 +19,12 @@ Production-style platform for a three-tier Node.js app on AWS EKS - built & run 
 | Supply chain | Images signed keyless (cosign), cluster admits ONLY our signed release images | [ADR-0012](docs/adr/0012-signed-images-admission.md) |
 | Runtime security | Falco on every node -> CloudWatch alarm -> email, default-deny NetworkPolicy, Bottlerocket nodes | [ADR-0011](docs/adr/0011-cluster-hardening.md), [ADR-0013](docs/adr/0013-runtime-security.md) |
 | Autoscaling | HPA 2-6 pods, Karpenter spot nodes with interruption handling | [ADR-0009](docs/adr/0009-autoscaling-karpenter-and-hpa.md) |
-| Resilience | Chaos drill under load: graceful & hard node loss, site must keep answering | [ansible/chaos.yml](ansible/chaos.yml), [ADR-0016](docs/adr/0016-resilience-tests-and-non-goals.md) |
-| Backups | AWS Backup outlives nightly destroy, restore drill proves it | [ADR-0015](docs/adr/0015-database-backups.md) |
+| Resilience | Chaos drill under load: graceful & hard node loss - live AWS 98.6% / 99.45% good answers | [ansible/chaos.yml](ansible/chaos.yml), [ADR-0016](docs/adr/0016-resilience-tests-and-non-goals.md) |
+| Backups | AWS Backup outlives nightly destroy, restore drill: backup -> new RDS -> `psql` from cluster -> delete (~25 min) | [ADR-0015](docs/adr/0015-database-backups.md) |
 | Observability | Grafana on CloudWatch, dashboards as code, Policy Reporter UI | [k8s/addons/](k8s/addons/), [ADR-0014](docs/adr/0014-gitops-for-add-ons.md) |
 | Local loop | Same GitOps on k3d, $0 - ArgoCD syncs uncommitted working tree | [k8s/local/](k8s/local/), [ansible/local.yml](ansible/local.yml) |
 | Cost | ~$0.22/hour while up, $0 down, destroyed nightly | [ADR-0005](docs/adr/0005-cost-optimized-single-environment.md) |
-| Verification | Smoke test after every apply proves the site works AND is locked down | [ansible/smoke.yml](ansible/smoke.yml) |
+| Verification | Smoke test after every apply: site works, locked down, ALL 16 ArgoCD apps healthy, Grafana reads CloudWatch. Opt-in `resilience`: chaos & restore drills | [ansible/smoke.yml](ansible/smoke.yml) |
 
 ## Architecture
 

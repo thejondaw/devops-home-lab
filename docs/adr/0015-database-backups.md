@@ -31,7 +31,8 @@
 
 ## Consequences
 
-- Data survives destroy for 7 days. Restore path PROVEN by drill, NOT assumed
+- Data survives destroy for 7 days. Restore path PROVEN by drill, NOT assumed - first live run 2026-12-10: backup ~4 min, restore ~20 min
+- Raw restore metadata from AWS Backup does NOT restore: DBSnapshotIdentifier & DBName rejected, IOPS invalid for gp3 < 400 GB, Port "0". Drill passes ALLOWLIST of restore params, port from source endpoint
 - Destroy ~5 min longer (snapshot of small DB)
 - Restored instance keeps source master password - drill reads it from source's AWS-managed secret, NEVER logs it
 - Retention change = `backup_retention_days` in `global`

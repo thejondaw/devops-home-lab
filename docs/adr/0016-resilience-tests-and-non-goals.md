@@ -41,6 +41,11 @@ Each phase waits apps back (>= 2 ready) before next. Report JSON in `chaos/`.
 ## Consequences
 
 - Node loss PROVEN survivable with numbers, NOT assumed. Regression (e.g. replicas on one node) fails drill
+
+| Run (2026-12-10) | graceful | hard |
+| --- | --- | --- |
+| k3d | 99.45% | 81.4% |
+| AWS (Karpenter spot, ALB) | 98.6% | 99.45% - ALB check 5s x 2 drops dead target fast, Karpenter replaces node |
 - Hard kill errors expected: dead pod stays in Service endpoints until node NotReady (~40s, EKS control plane setting - NOT ours). ALB check cut 45s -> 10s (interval 5s x 2). Bars: graceful from k3d measurement (99.45%), hard from physics - worst case all traffic to dead node 40 of 180s = 78% (k3d measured 81.4%)
 - Load sized to app: 20 req/s saturated api (100m CPU) BEFORE any chaos - drill then measures capacity, NOT resilience. Real traffic above N-1 = raise HPA minimum, NOT drill bar
 - Drill on AWS costs replacement node minutes (~$0.01) + ~10 min CI
