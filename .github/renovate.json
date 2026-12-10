@@ -51,11 +51,15 @@
     "description": "Ansible venv - recompiles hashed requirements.txt from requirements.in",
     "managerFilePatterns": ["/^ansible/requirements\\.txt$/"]
   },
+  "mise": {
+    "description": "Workstation CLIs - .config/mise.toml",
+    "managerFilePatterns": ["/^\\.config/mise\\.toml$/"]
+  },
   "customManagers": [
     {
-      "description": "Versions with '# renovate:' comment (workflows, .config/tflint.hcl, Terraform chart versions)",
+      "description": "Versions with '# renovate:' comment (workflows, .config/tflint.hcl, Terraform & add-on chart versions)",
       "customType": "regex",
-      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/", "/^\\.config/tflint\\.hcl$/", "/^terraform/.+\\.tf$/"],
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/", "/^\\.config/tflint\\.hcl$/", "/^terraform/.+\\.tf$/", "/^k8s/argocd/apps/values\\.yaml$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( registryUrl=(?<registryUrl>\\S+))?\\s+[A-Za-z_]+\\s*[:=]\\s*(optional\\(string,\\s*)?\"?v?(?<currentValue>[^\"\\s)]+)\"?"
       ],

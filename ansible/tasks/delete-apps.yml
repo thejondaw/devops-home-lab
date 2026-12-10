@@ -1,0 +1,57 @@
+# ArgoCD apps deleted in REVERSE sync wave, each waits for its finalizer: apps -> configs (Karpenter drains nodes) -> controllers
+# Shared: pre-destroy.yml (AWS) & local.yml (make local-down). Needs var kubeconfig
+- name: List ArgoCD apps
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    namespace: argocd
+  register: argocd_apps
+
+- name: Stop root app self-heal - else it recreates deleted apps
+  when: argocd_apps.resources | selectattr('metadata.name', 'equalto', 'apps') | list | length > 0
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    name: apps
+    namespace: argocd
+    state: patched
+    merge_type: merge
+    definition:
+      spec:
+        syncPolicy: null
+
+- name: Order by sync wave
+  ansible.builtin.set_fact:
+    ordered_apps: >-
+      {{ ordered_apps | default([]) + [{'name': item.metadata.name,
+         'wave': (item.metadata.annotations | default({})).get('argocd.argoproj.io/sync-wave', '0') | int}] }}
+  loop: "{{ argocd_apps.resources | rejectattr('metadata.name', 'equalto', 'apps') | list }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+
+- name: Delete app & wait for its finalizer
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    name: "{{ item.name }}"
+    namespace: argocd
+    state: absent
+    wait: true
+    wait_timeout: 600 # karpenter-nodes: Karpenter drains & terminates nodes
+  loop: "{{ ordered_apps | default([]) | sort(attribute='wave', reverse=true) }}"
+  loop_control:
+    label: "{{ item.wave }} {{ item.name }}"
+
+# Created by Kyverno at runtime, NOT by chart - dead webhook would block API calls it matches
+- name: Delete leftover Kyverno webhooks
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: admissionregistration.k8s.io/v1
+    kind: "{{ item }}"
+    label_selectors: [webhook.kyverno.io/managed-by=kyverno]
+    state: absent
+    delete_all: true
+  loop: [ValidatingWebhookConfiguration, MutatingWebhookConfiguration]

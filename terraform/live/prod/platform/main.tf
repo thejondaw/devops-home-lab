@@ -7,10 +7,11 @@ locals {
 module "platform" {
   source = "../../../modules/platform"
 
-  name         = "devops-home-lab-${var.environment}"
-  region       = var.region
-  cluster_name = var.cluster.name
-  vpc_id       = var.vpc_id
+  name          = "devops-home-lab-${var.environment}"
+  argocd_values = var.argocd_values
+  region        = var.region
+  cluster_name  = var.cluster.name
+  vpc_id        = var.vpc_id
 
   karpenter = merge(var.karpenter, {
     subnet_ids        = var.app_subnet_ids

@@ -63,7 +63,7 @@ jobs:
             echo "ansible=$(match '^ansible/|^\.config/ansible-lint\.yml$|^\.github/workflows/(ci|_ansible)\.yaml$')"
             # Scanners ONLY for changed scope. Secret scans ALWAYS run
             echo "iac=$(match '^terraform/|^helm/|^k8s/|^apps/[^/]+/Dockerfile$|^\.config/(checkov|trivyignore)\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
-            echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^\.config/hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
+            echo "dockerfile=$(match '^apps/[^/]+/Dockerfile$|^k8s/local/gitops-mirror/Dockerfile$|^\.config/hadolint\.yaml$|^\.github/workflows/(ci|_security)\.yaml$')"
             echo "workflows=$(match '^\.github/workflows/|^\.github/actions/|^scripts/')"
             echo "sast=$(match '^apps/[^/]+/src/|^\.github/workflows/(ci|_security)\.yaml$')"
           } | tee -a "$GITHUB_OUTPUT"

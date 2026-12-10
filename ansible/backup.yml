@@ -1,0 +1,72 @@
+# On-demand AWS Backup of RDS - CI before EVERY destroy & make backup. Recovery point outlives environment (ADR-0015)
+# Needs AWS credentials, TF_STATE_BUCKET, terragrunt. Safe on empty environment
+- name: Back up database
+  hosts: localhost
+  gather_facts: false
+  vars:
+    stack: prod
+    region: us-east-2
+    live_dir: "{{ playbook_dir }}/../terraform/live"
+
+  tasks:
+    - name: Read database & backup outputs
+      ansible.builtin.command:
+        argv: [terragrunt, output, --non-interactive, --log-level, error, -json]
+        chdir: "{{ live_dir }}/{{ item }}"
+      loop: ["{{ stack }}/database", global]
+      register: outputs
+      changed_when: false
+      failed_when: false # NO state - nothing to back up
+      check_mode: false
+
+    - name: Set facts
+      ansible.builtin.set_fact:
+        db_identifier: "{{ (outputs.results[0].stdout | default('{}', true) | from_json).db_identifier.value | default('') }}"
+        backup: "{{ (outputs.results[1].stdout | from_json).backup.value }}"
+
+    - name: Read database
+      when: db_identifier | length > 0
+      amazon.aws.rds_instance_info:
+        region: "{{ region }}"
+        db_instance_identifier: "{{ db_identifier }}"
+      register: db
+
+    - name: Stop - NO database
+      when: db_identifier | length == 0 or db.instances | length == 0
+      ansible.builtin.meta: end_play
+
+    - name: Start backup job
+      ansible.builtin.command:
+        argv:
+          - aws
+          - backup
+          - start-backup-job
+          - --region={{ region }}
+          - --backup-vault-name={{ backup.vault }}
+          - --resource-arn={{ db.instances[0].db_instance_arn }}
+          - --iam-role-arn={{ backup.role_arn }}
+          - --lifecycle=DeleteAfterDays={{ backup.retention_days }}
+          - --query=BackupJobId
+          - --output=text
+      register: job
+      changed_when: true
+
+    # Snapshot of small DB ~5 min
+    - name: Wait - backup job done
+      ansible.builtin.command:
+        argv: [aws, backup, describe-backup-job, "--region={{ region }}", "--backup-job-id={{ job.stdout }}", --output=json]
+      register: job_state
+      changed_when: false
+      until: (job_state.stdout | from_json).State in ['COMPLETED', 'FAILED', 'ABORTED', 'EXPIRED']
+      retries: 90
+      delay: 20
+
+    - name: Backup completed
+      ansible.builtin.assert:
+        that: (job_state.stdout | from_json).State == 'COMPLETED'
+        fail_msg: "Backup {{ (job_state.stdout | from_json).State }}: {{ (job_state.stdout | from_json).StatusMessage | default('') }}"
+        success_msg: "Recovery point: {{ (job_state.stdout | from_json).RecoveryPointArn }}"
+
+    - name: Recovery point for restore test
+      ansible.builtin.set_fact:
+        recovery_point_arn: "{{ (job_state.stdout | from_json).RecoveryPointArn }}"

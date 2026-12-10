@@ -102,12 +102,14 @@ resource "aws_lb_target_group" "app" {
   # Faster rollouts - default 300s
   deregistration_delay = 30
 
+  # Dead node: target out in ~10s, NOT 45s (chaos drill, ADR-0016). Check = full chain, DB query - 2 pods x 12/min
   health_check {
     path                = var.target.health_check_path
     matcher             = "200"
-    interval            = 15
+    interval            = 5
+    timeout             = 4
     healthy_threshold   = 2
-    unhealthy_threshold = 3
+    unhealthy_threshold = 2
   }
 
   tags = {

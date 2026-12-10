@@ -15,14 +15,14 @@ podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
-# ScheduleAnyway - full AZ does NOT block scheduling
+# Zones: ScheduleAnyway - full AZ does NOT block scheduling. Nodes: DoNotSchedule - Karpenter adds 2nd node
 topologySpread:
   enabled: true
 
 # Repository set by ArgoCD root app (Terraform)
 image:
   repository: devops-home-lab/api
-  tag: "1.3.6" # Set by make bump
+  tag: "1.4.0" # Set by make bump
   pullPolicy: IfNotPresent
 
 service:

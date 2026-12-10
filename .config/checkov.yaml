@@ -29,6 +29,7 @@ skip-check:
   - CKV_AWS_310  # CloudFront origin failover - single region
   - CKV_AWS_158  # CloudWatch Logs KMS CMK - encrypted by default with AWS owned key
   - CKV_AWS_338  # Log retention 1 year - 7 days for the lab
+  - CKV_AWS_166  # Backup vault KMS CMK - AWS managed key, CMK $1/month, NO cross-account sharing (ADR-0015)
   - CKV_AWS_37   # EKS all control plane log types - audit & authenticator are enabled
 
   # No domain: default CloudFront certificate, HTTP to origin

@@ -1,0 +1,26 @@
+# Runtime detection on EVERY node (ADR-0013). JSON to stdout -> Container Insights -> metric filter & alarm (monitoring)
+# modern eBPF - NO kernel module, works on AL2023 & Bottlerocket
+driver:
+  kind: modern_ebpf
+falco:
+  json_output: true
+  json_include_output_property: true
+  priority: notice # Default debug - noise & log cost
+# Controllers talk to API BY DESIGN - otherwise alarm fires nonstop. app namespace stays watched
+customRules:
+  system-namespaces.yaml: |-
+    - macro: user_known_contact_k8s_api_server_activities
+      condition: k8s.ns.name in (kube-system, argocd, kyverno, external-secrets, amazon-cloudwatch, falco, policy-reporter)
+      override:
+        condition: replace
+falcoctl:
+  artifact:
+    follow:
+      enabled: false # Rules fixed at install - NO silent changes mid-run
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

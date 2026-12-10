@@ -1,0 +1,242 @@
+# Local GitOps environment on k3d ($0): SAME root app & add-ons as AWS, AWS-only add-ons off (k8s/local/apps-values.yaml)
+# make local-up | local-sync (push working tree to ArgoCD) | local-down. Kubeconfig: .local/kubeconfig
+- name: Local k3d environment
+  hosts: localhost
+  gather_facts: false
+  vars:
+    step: up # up | sync | down
+    repo_root: "{{ playbook_dir | dirname }}"
+    state_dir: "{{ repo_root }}/.local"
+    kubeconfig: "{{ state_dir }}/kubeconfig"
+    cluster: devops-home-lab # k8s/local/k3d.yaml
+    mirror_dir: "{{ state_dir }}/gitops"
+    # ONE version for AWS & local - read from Terraform module
+    argocd_version: >-
+      {{ lookup('file', repo_root ~ '/terraform/modules/platform/variables.tf')
+         | regex_search('argocd = optional\(string, "([^"]+)"\)', '\1') | first }}
+
+  tasks:
+    - name: Down
+      when: step == 'down'
+      block:
+        # SAME order as AWS destroy (pre-destroy.yml) - tested here for $0
+        - name: Delete ArgoCD apps in order
+          ansible.builtin.include_tasks: tasks/delete-apps.yml
+
+        - name: Delete cluster & mirror
+          ansible.builtin.command: "{{ item }}"
+          loop:
+            - k3d cluster delete --config k8s/local/k3d.yaml
+            - docker rm --force gitops-mirror
+          args:
+            chdir: "{{ repo_root }}"
+          changed_when: true
+
+        - name: Remove local state
+          ansible.builtin.file:
+            path: "{{ state_dir }}"
+            state: absent
+
+        - name: Stop
+          ansible.builtin.meta: end_play
+
+    - name: Cluster & mirror
+      when: step == 'up'
+      block:
+        - name: List clusters
+          ansible.builtin.command: k3d cluster list --output json
+          register: clusters
+          changed_when: false
+
+        - name: Create cluster
+          when: cluster not in (clusters.stdout | from_json | map(attribute='name'))
+          ansible.builtin.command:
+            cmd: k3d cluster create --config k8s/local/k3d.yaml --wait
+            chdir: "{{ repo_root }}"
+          changed_when: true
+
+        # 0755: git daemon in container runs as uid 10001. Kubeconfig file itself stays 0600
+        - name: State dir
+          ansible.builtin.file:
+            path: "{{ mirror_dir }}"
+            state: directory
+            mode: "0755"
+
+        - name: Read kubeconfig
+          ansible.builtin.command: k3d kubeconfig get {{ cluster }}
+          register: kc
+          changed_when: false
+          no_log: true # Cluster admin certificate
+
+        - name: Write kubeconfig
+          ansible.builtin.copy:
+            content: "{{ kc.stdout }}"
+            dest: "{{ kubeconfig }}"
+            mode: "0600"
+          no_log: true
+
+        - name: Bare mirror repository
+          # noqa: command-instead-of-module - git module ONLY clones, can NOT init bare repo
+          ansible.builtin.command: git init --quiet --bare --initial-branch main {{ mirror_dir }}/devops-home-lab.git
+          args:
+            creates: "{{ mirror_dir }}/devops-home-lab.git/HEAD"
+
+        - name: Build mirror image
+          ansible.builtin.command: docker build --quiet --tag devops-home-lab/gitops-mirror:local k8s/local/gitops-mirror
+          args:
+            chdir: "{{ repo_root }}"
+          changed_when: false
+
+        - name: Start mirror in k3d network
+          ansible.builtin.command: >-
+            docker run --detach --name gitops-mirror --network k3d-{{ cluster }} --restart unless-stopped
+            --volume {{ mirror_dir }}:/git:ro devops-home-lab/gitops-mirror:local
+          register: mirror
+          changed_when: mirror.rc == 0
+          failed_when: mirror.rc != 0 and 'already in use' not in mirror.stderr
+
+    # Temp index: uncommitted & new files included, user's branch & index untouched. Respects .gitignore
+    - name: Snapshot working tree
+      vars:
+        index: "{{ state_dir }}/snapshot.index"
+      block:
+        - name: Fresh temp index
+          ansible.builtin.file:
+            path: "{{ index }}"
+            state: absent
+
+        - name: Stage & snapshot
+          ansible.builtin.command:
+            argv: "{{ item }}"
+            chdir: "{{ repo_root }}"
+          environment:
+            GIT_INDEX_FILE: "{{ index }}"
+          loop:
+            - [git, add, --all]
+            - [git, write-tree]
+          register: tree
+          changed_when: false
+
+        - name: Snapshot commit (dangling object, NOT on any branch)
+          ansible.builtin.command:
+            argv: [git, -c, user.name=local, -c, user.email=local@localhost, commit-tree, "{{ tree.results[1].stdout }}", -m, Local snapshot]
+            chdir: "{{ repo_root }}"
+          register: snapshot
+          changed_when: false
+
+        - name: Push snapshot to mirror
+          ansible.builtin.command:
+            argv: [git, push, --quiet, --force, "{{ mirror_dir }}/devops-home-lab.git", "{{ snapshot.stdout }}:refs/heads/main"]
+            chdir: "{{ repo_root }}"
+          changed_when: true
+
+      always:
+        - name: Remove temp index
+          ansible.builtin.file:
+            path: "{{ index }}"
+            state: absent
+
+    - name: ArgoCD & root app
+      when: step == 'up'
+      block:
+        - name: Install ArgoCD
+          kubernetes.core.helm:
+            kubeconfig: "{{ kubeconfig }}"
+            name: argocd
+            chart_repo_url: https://argoproj.github.io/argo-helm
+            chart_ref: argo-cd
+            chart_version: "{{ argocd_version }}"
+            release_namespace: argocd
+            create_namespace: true
+            values_files: ["{{ repo_root }}/k8s/argocd/values.yaml"]
+            wait: true
+
+        - name: Local database
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig }}"
+            src: "{{ repo_root }}/k8s/local/postgres.yaml"
+            wait: true
+
+        - name: Root app
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig }}"
+            src: "{{ repo_root }}/k8s/local/root-app.yaml"
+
+        # ArgoCD creates & labels app namespace (PSS) - Secret & Ingress AFTER
+        - name: Wait - app namespace
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig }}"
+            kind: Namespace
+            name: app
+          register: app_ns
+          until: app_ns.resources | length > 0
+          retries: 90
+          delay: 10
+
+        - name: Database Secret (External Secrets on AWS)
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig }}"
+            definition:
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: api-database
+                namespace: app
+              stringData:
+                DBUSER: app
+                DBPASS: app # Local ONLY, same as postgres.yaml
+          no_log: true
+
+        - name: Ingress
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig }}"
+            src: "{{ repo_root }}/k8s/local/ingress.yaml"
+
+    - name: Refresh ArgoCD - read new snapshot NOW, NOT in 3 min
+      when: step == 'sync'
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        api_version: argoproj.io/v1alpha1
+        kind: Application
+        name: "{{ item }}"
+        namespace: argocd
+        definition:
+          metadata:
+            annotations:
+              argocd.argoproj.io/refresh: hard
+      loop: "{{ query('kubernetes.core.k8s', kubeconfig=kubeconfig, api_version='argoproj.io/v1alpha1', kind='Application',
+                namespace='argocd') | map(attribute='metadata.name') | list }}"
+
+    - name: Wait - ALL apps Synced & Healthy
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        api_version: argoproj.io/v1alpha1
+        kind: Application
+        namespace: argocd
+      register: apps
+      until: >-
+        apps.resources | length > 1
+        and apps.resources | rejectattr('status.sync.status', 'defined') | list | length == 0
+        and apps.resources | map(attribute='status.sync.status') | unique == ['Synced']
+        and apps.resources | map(attribute='status.health.status') | unique == ['Healthy']
+      retries: 90
+      delay: 10
+
+    - name: Site
+      ansible.builtin.uri:
+        url: http://localhost:8080/
+        return_content: true
+      register: site
+      until: site.status == 200 and "Welcome, it's" in site.content
+      retries: 30
+      delay: 5
+
+    - name: Done
+      ansible.builtin.debug:
+        msg:
+          - "Apps: {{ apps.resources | map(attribute='metadata.name') | sort | join(', ') }}"
+          - "Site: http://localhost:8080"
+          - "export KUBECONFIG={{ kubeconfig }}"
+          - "ArgoCD: kubectl -n argocd port-forward svc/argocd-server 8081:443 -> https://localhost:8081 (admin)"
+          - "Grafana: kubectl -n monitoring port-forward svc/grafana 3001:80 -> http://localhost:3001 (admin)"
+          - "Policy Reporter: kubectl -n policy-reporter port-forward svc/policy-reporter-ui 8082:8080 -> http://localhost:8082"

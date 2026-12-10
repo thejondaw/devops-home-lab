@@ -1,0 +1,4 @@
+# Set by root app (Terraform) - validated there (modules/platform variable image_signing)
+namespace: app
+images: "" # Glob ghcr.io/<owner>/<repo>/*
+signerSubject: "" # Anchored RE2 on Fulcio certificate SAN (workflow ref)

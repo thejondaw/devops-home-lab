@@ -163,7 +163,7 @@ jobs:
           checksums-url: https://github.com/hadolint/hadolint/releases/download/${{ env.HADOLINT_VERSION }}/checksums.sha256
 
       - name: Lint Dockerfiles
-        run: hadolint --config .config/hadolint.yaml apps/*/Dockerfile
+        run: hadolint --config .config/hadolint.yaml apps/*/Dockerfile k8s/local/gitops-mirror/Dockerfile
 
   workflows:
     name: Pipeline & scripts (actionlint, zizmor, shellcheck)

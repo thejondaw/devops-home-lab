@@ -1,0 +1,4 @@
+# Static values. Cluster name, region, VPC come from root app (Terraform)
+serviceAccount:
+  create: true
+  name: aws-load-balancer-controller # Pod Identity association (Terraform)

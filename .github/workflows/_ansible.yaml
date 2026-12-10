@@ -38,4 +38,4 @@ jobs:
 
       - name: Syntax check
         run: |
-          for p in ansible/bootstrap.yml ansible/smoke.yml ansible/pre-destroy.yml; do ansible-playbook --syntax-check "$p"; done
+          for p in ansible/bootstrap.yml ansible/smoke.yml ansible/pre-destroy.yml ansible/kube-bench.yml ansible/local.yml ansible/chaos.yml ansible/backup.yml ansible/restore-test.yml; do ansible-playbook --syntax-check "$p"; done
