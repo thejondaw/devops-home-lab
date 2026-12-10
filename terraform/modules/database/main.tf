@@ -76,7 +76,8 @@ resource "aws_db_instance" "postgresql" {
   depends_on = [aws_cloudwatch_log_group.postgresql]
 
   tags = {
-    Name = "${var.name}-postgres"
+    Name   = "${var.name}-postgres"
+    Backup = "daily" # AWS Backup plan in global layer (ADR-0015)
   }
 }
 

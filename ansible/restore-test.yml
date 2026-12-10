@@ -1,0 +1,191 @@
+# Disaster recovery drill: fresh backup -> restore to NEW RDS -> query it from cluster -> delete it (ADR-0015)
+# make restore-test, CI on apply with resilience=true. ~25 min, temp db.t4g.micro ~$0.02. Needs AWS credentials, TF_STATE_BUCKET
+- name: Fresh backup
+  ansible.builtin.import_playbook: backup.yml
+
+- name: Restore & query
+  hosts: localhost
+  gather_facts: false
+  vars:
+    stack: prod
+    region: us-east-2
+    live_dir: "{{ playbook_dir }}/../terraform/live"
+    restored_id: "{{ db_identifier }}-restore-test" # pre-destroy.yml removes it if drill dies midway
+    drill_namespace: restore-test
+
+  tasks:
+    - name: Restore metadata - SAME subnet group & SG as source, ONLY new name
+      ansible.builtin.command:
+        argv:
+          - aws
+          - backup
+          - get-recovery-point-restore-metadata
+          - --region={{ region }}
+          - --backup-vault-name={{ backup.vault }}
+          - --recovery-point-arn={{ recovery_point_arn }}
+          - --query=RestoreMetadata
+          - --output=json
+      register: metadata
+      changed_when: false
+
+    - name: Read cluster name
+      ansible.builtin.command:
+        argv: [terragrunt, output, --non-interactive, --log-level, error, -raw, cluster_name]
+        chdir: "{{ live_dir }}/{{ stack }}/eks"
+      register: cluster
+      changed_when: false
+
+    - name: Temp kubeconfig
+      ansible.builtin.tempfile:
+        suffix: .kubeconfig
+      register: kubeconfig
+      changed_when: false
+
+    - name: Drill
+      block:
+        - name: Start restore job
+          ansible.builtin.command:
+            argv:
+              - aws
+              - backup
+              - start-restore-job
+              - --region={{ region }}
+              - --recovery-point-arn={{ recovery_point_arn }}
+              - --iam-role-arn={{ backup.role_arn }}
+              - --resource-type=RDS
+              - "--metadata={{ metadata.stdout | from_json | combine({'DBInstanceIdentifier': restored_id, 'MultiAZ': 'false'}) | to_json }}"
+              - --query=RestoreJobId
+              - --output=text
+          register: restore_job
+          changed_when: true
+
+        # New instance from snapshot ~10-15 min
+        - name: Wait - restore job done
+          ansible.builtin.command:
+            argv: [aws, backup, describe-restore-job, "--region={{ region }}", "--restore-job-id={{ restore_job.stdout }}", --output=json]
+          register: restore_state
+          changed_when: false
+          until: (restore_state.stdout | from_json).Status in ['COMPLETED', 'FAILED', 'ABORTED']
+          retries: 90
+          delay: 20
+
+        - name: Restore completed
+          ansible.builtin.assert:
+            that: (restore_state.stdout | from_json).Status == 'COMPLETED'
+            fail_msg: "Restore {{ (restore_state.stdout | from_json).Status }}: {{ (restore_state.stdout | from_json).StatusMessage | default('') }}"
+
+        - name: Read restored database
+          amazon.aws.rds_instance_info:
+            region: "{{ region }}"
+            db_instance_identifier: "{{ restored_id }}"
+          register: restored
+          until: restored.instances | length > 0 and restored.instances[0].db_instance_status == 'available'
+          retries: 60
+          delay: 20
+
+        - name: Write kubeconfig
+          ansible.builtin.command: >-
+            aws eks update-kubeconfig --name {{ cluster.stdout }} --region {{ region }} --kubeconfig {{ kubeconfig.path }}
+          changed_when: false
+
+        # Snapshot keeps master password of source - read it from source's AWS-managed secret
+        - name: Query restored database from cluster
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig.path }}"
+            definition:
+              - apiVersion: v1
+                kind: Namespace
+                metadata:
+                  name: "{{ drill_namespace }}"
+              - apiVersion: v1
+                kind: Secret
+                metadata:
+                  name: db
+                  namespace: "{{ drill_namespace }}"
+                stringData:
+                  PGPASSWORD: "{{ (lookup('amazon.aws.secretsmanager_secret', source_secret, region=region) | from_json).password }}"
+              - apiVersion: batch/v1
+                kind: Job
+                metadata:
+                  name: query
+                  namespace: "{{ drill_namespace }}"
+                spec:
+                  backoffLimit: 3
+                  template:
+                    spec:
+                      restartPolicy: Never
+                      securityContext:
+                        runAsNonRoot: true
+                        runAsUser: 10001
+                        seccompProfile:
+                          type: RuntimeDefault
+                      containers:
+                        - name: psql
+                          image: postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+                          command: [psql, -v, ON_ERROR_STOP=1, -t, -c, "SELECT current_database(), now();"]
+                          env:
+                            - name: PGHOST
+                              value: "{{ restored.instances[0].endpoint.address }}"
+                            - name: PGUSER
+                              value: "{{ restored.instances[0].master_username }}"
+                            - name: PGDATABASE
+                              value: "{{ restored.instances[0].db_name }}"
+                            - name: PGSSLMODE
+                              value: require
+                          envFrom:
+                            - secretRef:
+                                name: db
+                          securityContext:
+                            allowPrivilegeEscalation: false
+                            capabilities:
+                              drop: [ALL]
+          vars:
+            source_secret: "{{ db.instances[0].master_user_secret.secret_arn }}"
+          no_log: true # Database password
+
+        - name: Wait - query done
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            kind: Job
+            name: query
+            namespace: "{{ drill_namespace }}"
+          register: query_job
+          until: query_job.resources[0].status.succeeded | default(0) > 0 or query_job.resources[0].status.failed | default(0) > 3
+          retries: 30
+          delay: 10
+
+        - name: Read query output
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, "{{ kubeconfig.path }}", -n, "{{ drill_namespace }}", logs, job/query]
+          register: query_log
+          changed_when: false
+
+        - name: Restored database answers
+          ansible.builtin.assert:
+            that: query_job.resources[0].status.succeeded | default(0) > 0
+            fail_msg: "Restored database did NOT answer: {{ query_log.stdout }}"
+            success_msg: "Restored {{ restored_id }} answers: {{ query_log.stdout | trim }}"
+
+      always:
+        - name: Delete drill namespace
+          kubernetes.core.k8s:
+            kubeconfig: "{{ kubeconfig.path }}"
+            kind: Namespace
+            name: "{{ drill_namespace }}"
+            state: absent
+          failed_when: false # Kubeconfig NOT written yet
+
+        - name: Delete restored database
+          amazon.aws.rds_instance:
+            region: "{{ region }}"
+            db_instance_identifier: "{{ restored_id }}"
+            state: absent
+            skip_final_snapshot: true
+            delete_automated_backups: true
+            wait: true
+
+        - name: Remove kubeconfig
+          ansible.builtin.file:
+            path: "{{ kubeconfig.path }}"
+            state: absent
+          changed_when: false

@@ -1,0 +1,6 @@
+# Pod Security Standards "restricted" as Kyverno ValidatingPolicies - AUDIT ONLY, results in Policy Reporter
+# Enforcement stays native PSS label on app namespace. System add-ons (Falco, CNI) violate by design - visible, NOT blocked
+podSecurityStandard: restricted
+validationFailureAction: Audit
+# Audit must NEVER block pods - Fail = Kyverno down stops ALL pod creation (k3d chaos drill)
+failurePolicy: Ignore

@@ -1,0 +1,37 @@
+{{- $prefix := trimSuffix "*" (required "images" .Values.images) }}
+# Native admission (NO Kyverno): app pods ONLY from our repository - incl. init & debug containers
+# Kyverno ImageValidatingPolicy sees ONLY images matching its glob - foreign images would pass there
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: app-images-own-registry
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: images
+      expression: >-
+        object.spec.containers.map(c, c.image)
+        + (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : [])
+        + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers.map(c, c.image) : [])
+  validations:
+    - expression: variables.images.all(i, i.startsWith('{{ $prefix }}'))
+      messageExpression: >-
+        'Images ONLY from {{ $prefix }}, got: ' + variables.images.filter(i, !i.startsWith('{{ $prefix }}')).join(', ')
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: app-images-own-registry
+spec:
+  policyName: app-images-own-registry
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.namespace }}

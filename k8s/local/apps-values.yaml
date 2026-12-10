@@ -1,0 +1,41 @@
+# Local k3d overrides of k8s/argocd/apps/values.yaml - same charts, NO AWS (ansible/local.yml)
+repoURL: git://gitops-mirror/devops-home-lab.git # Working-tree snapshot, NOT GitHub
+targetRevision: main
+
+environment: local
+
+images:
+  api: ghcr.io/thejondaw/devops-home-lab/api
+  web: ghcr.io/thejondaw/devops-home-lab/web
+
+database:
+  host: postgres.local-db.svc.cluster.local
+  port: 5432
+  name: devopsdb
+  secretArn: "" # NO External Secrets - ansible/local.yml creates api-database Secret
+
+networkPolicy:
+  databaseCidrs: [10.42.0.0/16] # k3s pod CIDR - postgres is a pod here
+
+addons:
+  # AWS ONLY
+  aws-load-balancer-controller:
+    enabled: false
+  karpenter:
+    enabled: false
+  karpenter-nodes:
+    enabled: false
+  secret-store:
+    enabled: false
+  # Rootless Docker: NO eBPF (scap_init fails) - Falco tested on AWS ONLY
+  falco:
+    enabled: false
+  admission-policies:
+    values:
+      namespace: app
+      images: ghcr.io/thejondaw/devops-home-lab/*
+      signerSubject: ^https://github\.com/thejondaw/devops-home-lab/\.github/workflows/_app\.yaml@refs/heads/(release|hotfix)/.+$
+  grafana:
+    values:
+      env:
+        AWS_REGION: us-east-2 # NO credentials locally - CloudWatch panels empty, provisioning still tested

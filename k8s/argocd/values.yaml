@@ -1,0 +1,54 @@
+# ArgoCD itself - ONE file for Terraform (platform layer) & local k3d (ansible/local.yml)
+# NO public LoadBalancer - port-forward ONLY
+server:
+  service:
+    type: ClusterIP
+
+dex:
+  enabled: false
+
+configs:
+  # Helm chart in OCI registry - ArgoCD needs it declared. Public ECR, anonymous - NO credentials
+  repositories:
+    karpenter:
+      name: karpenter
+      url: public.ecr.aws/karpenter
+      type: helm
+      enableOCI: "true"
+  cm:
+    # App of apps: child Application health gates sync waves (add-ons BEFORE apps). Removed from ArgoCD 1.8+
+    # https://argo-cd.readthedocs.io/en/stable/operator-manual/health/#argocd-app
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil then
+        if obj.status.health ~= nil then
+          hs.status = obj.status.health.status
+          if obj.status.health.message ~= nil then
+            hs.message = obj.status.health.message
+          end
+        end
+      end
+      return hs
+    # resource.exclusions NOT set - chart default already skips Kyverno reports, setting it drops whole default list
+
+controller:
+  replicas: 1
+  # Caches EVERY cluster resource & syncs ALL add-ons: k3d measured ~620Mi & CPU pinned at old 200m limit on first sync
+  # NO CPU limit - it ONLY throttles sync waves. Memory limit stays: leak must NOT starve system node
+  resources:
+    limits:
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 512Mi
+
+redis:
+  resources:
+    limits:
+      cpu: 100m
+      memory: 128Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi

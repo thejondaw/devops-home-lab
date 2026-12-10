@@ -1,0 +1,5 @@
+apiVersion: v2
+name: karpenter-nodes
+description: Karpenter EC2NodeClass & NodePool for app pods (values from root app - Terraform)
+type: application
+version: 0.1.0

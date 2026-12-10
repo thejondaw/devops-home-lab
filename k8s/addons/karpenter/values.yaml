@@ -1,0 +1,10 @@
+# Runs ONLY on managed nodes (chart affinity: NOT on nodes it creates). Cluster & queue from root app
+serviceAccount:
+  name: karpenter # Pod Identity association (Terraform)
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi

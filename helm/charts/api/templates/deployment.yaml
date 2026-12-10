@@ -32,13 +32,25 @@ spec:
           labelSelector:
             matchLabels:
               {{- include "api.selectorLabels" . | nindent 14 }}
+        # Replicas on DIFFERENT nodes - one dead node never takes all of them
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor # Dead / cordoned node is NOT a spread target
           labelSelector:
             matchLabels:
               {{- include "api.selectorLabels" . | nindent 14 }}
       {{- end }}
+      # Dead node: pods move after 30s, NOT default 300s
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001 # High UID - NO overlap with host users

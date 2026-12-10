@@ -1,6 +1,13 @@
 # Who can assume which CI role, account guardrails. Mocked AWS - "terraform test" in terraform/live/global
 
-mock_provider "aws" {}
+mock_provider "aws" {
+  # Static policy documents - mock JSON must be valid for aws_iam_role
+  mock_data "aws_iam_policy_document" {
+    defaults = {
+      json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    }
+  }
+}
 
 variables {
   region                     = "us-east-2"
@@ -58,3 +65,23 @@ run "account_s3_never_public" {
   }
 }
 
+
+run "backups_outlive_environment" {
+  command = plan
+
+  assert {
+    condition     = one(aws_backup_plan.daily.rule).lifecycle[0].delete_after == 7
+    error_message = "Recovery points kept 7 days by default."
+  }
+
+  # Nightly destroy 08:00 UTC - scheduled backup must run while environment is up
+  assert {
+    condition     = one(aws_backup_plan.daily.rule).schedule == "cron(0 5 * * ? *)"
+    error_message = "Daily backup must run BEFORE nightly destroy."
+  }
+
+  assert {
+    condition     = one(aws_backup_selection.tagged.selection_tag).key == "Backup" && one(aws_backup_selection.tagged.selection_tag).value == "daily"
+    error_message = "Plan must select resources by Backup=daily tag."
+  }
+}

@@ -50,6 +50,9 @@ dependency "edge" {
 }
 
 inputs = {
+  # ONE ArgoCD values file for AWS & local k3d
+  argocd_values = file("${get_repo_root()}/k8s/argocd/values.yaml")
+
   vpc_id = dependency.network.outputs.vpc_id
 
   # Karpenter nodes - same subnets & SG as managed nodes

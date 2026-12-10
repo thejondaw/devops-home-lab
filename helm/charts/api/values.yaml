@@ -15,7 +15,7 @@ podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
-# ScheduleAnyway - full AZ does NOT block scheduling
+# Zones: ScheduleAnyway - full AZ does NOT block scheduling. Nodes: DoNotSchedule - Karpenter adds 2nd node
 topologySpread:
   enabled: true
 

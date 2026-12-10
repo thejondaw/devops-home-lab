@@ -6,11 +6,14 @@ Library: https://diagrams.mingrammer.com
 
 from diagrams import Cluster, Diagram, Edge
 from diagrams.aws.database import RDS
+from diagrams.aws.management import Cloudwatch
 from diagrams.aws.network import ALB, CloudFront
 from diagrams.aws.security import SecretsManager
+from diagrams.aws.storage import Backup
 from diagrams.k8s.compute import Pod
 from diagrams.onprem.client import Users
 from diagrams.onprem.gitops import ArgoCD
+from diagrams.onprem.monitoring import Grafana
 from diagrams.onprem.vcs import Github
 
 GRAPH = {
@@ -46,11 +49,14 @@ with Diagram(
             with Cluster("EKS · SPOT"):
                 web = Pod("web ×2")
                 api = Pod("api ×2")
-                argocd = ArgoCD("ArgoCD")
+                argocd = ArgoCD("ArgoCD\napps & add-ons")
+                grafana = Grafana("Grafana")
 
             db = RDS("PostgreSQL\nRDS")
 
         secrets = SecretsManager("Secrets Manager\n(DB password)")
+        cloudwatch = Cloudwatch("CloudWatch\nmetrics, logs, alarms")
+        backup = Backup("AWS Backup\noutlives destroy")
 
     github = Github("GitHub\n(GitOps source)")
 
@@ -63,3 +69,5 @@ with Diagram(
     argocd >> Edge(constraint="false", **CONTROL) >> web
     argocd >> Edge(constraint="false", **CONTROL) >> api
     secrets >> Edge(constraint="false", **CONTROL) >> api
+    cloudwatch >> Edge(constraint="false", **CONTROL) >> grafana
+    db >> Edge(constraint="false", **CONTROL) >> backup
