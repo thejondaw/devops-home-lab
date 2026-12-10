@@ -22,6 +22,8 @@
         # SAME order as AWS destroy (pre-destroy.yml) - tested here for $0
         - name: Delete ArgoCD apps in order
           ansible.builtin.include_tasks: tasks/delete-apps.yml
+          vars:
+            apps_kubeconfig: "{{ kubeconfig }}"
 
         - name: Delete cluster & mirror
           ansible.builtin.command: "{{ item }}"

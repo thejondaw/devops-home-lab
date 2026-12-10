@@ -41,7 +41,7 @@
         - name: Delete ArgoCD apps
           ansible.builtin.include_tasks: tasks/delete-apps.yml
           vars:
-            kubeconfig: "{{ kubeconfig.path }}"
+            apps_kubeconfig: "{{ kubeconfig.path }}"
 
       # Cluster or Karpenter broken - fallback below
       rescue:

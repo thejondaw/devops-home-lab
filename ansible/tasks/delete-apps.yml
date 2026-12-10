@@ -1,8 +1,8 @@
 # ArgoCD apps deleted in REVERSE sync wave, each waits for its finalizer: apps -> configs (Karpenter drains nodes) -> controllers
-# Shared: pre-destroy.yml (AWS) & local.yml (make local-down). Needs var kubeconfig
+# Shared: pre-destroy.yml (AWS) & local.yml (make local-down). Needs var apps_kubeconfig (own name - caller's kubeconfig var would recurse)
 - name: List ArgoCD apps
   kubernetes.core.k8s_info:
-    kubeconfig: "{{ kubeconfig }}"
+    kubeconfig: "{{ apps_kubeconfig }}"
     api_version: argoproj.io/v1alpha1
     kind: Application
     namespace: argocd
@@ -11,7 +11,7 @@
 - name: Stop root app self-heal - else it recreates deleted apps
   when: argocd_apps.resources | selectattr('metadata.name', 'equalto', 'apps') | list | length > 0
   kubernetes.core.k8s:
-    kubeconfig: "{{ kubeconfig }}"
+    kubeconfig: "{{ apps_kubeconfig }}"
     api_version: argoproj.io/v1alpha1
     kind: Application
     name: apps
@@ -33,7 +33,7 @@
 
 - name: Delete app & wait for its finalizer
   kubernetes.core.k8s:
-    kubeconfig: "{{ kubeconfig }}"
+    kubeconfig: "{{ apps_kubeconfig }}"
     api_version: argoproj.io/v1alpha1
     kind: Application
     name: "{{ item.name }}"
@@ -48,7 +48,7 @@
 # Created by Kyverno at runtime, NOT by chart - dead webhook would block API calls it matches
 - name: Delete leftover Kyverno webhooks
   kubernetes.core.k8s:
-    kubeconfig: "{{ kubeconfig }}"
+    kubeconfig: "{{ apps_kubeconfig }}"
     api_version: admissionregistration.k8s.io/v1
     kind: "{{ item }}"
     label_selectors: [webhook.kyverno.io/managed-by=kyverno]
