@@ -19,17 +19,24 @@ spec:
       labels:
         app: postgres
     spec:
-      # Same hardening as app pods: postgres user of alpine image, writable ONLY data & socket dirs
+      # Same hardening as app pods: UID 10001 (image entrypoint handles arbitrary UID), writable ONLY data & socket dirs
       securityContext:
         runAsNonRoot: true
-        runAsUser: 70
-        runAsGroup: 70
-        fsGroup: 70
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: postgres
           image: postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

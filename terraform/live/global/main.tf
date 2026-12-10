@@ -158,7 +158,6 @@ resource "aws_budgets_budget" "monthly" {
 
 # Global - recovery points survive nightly destroy. RDS automated backups die WITH the instance
 resource "aws_backup_vault" "this" {
-  #checkov:skip=CKV_AWS_166:AWS-managed key - CMK adds $1/month, NO cross-account sharing here
   name = "devops-home-lab"
 }
 

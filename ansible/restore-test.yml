@@ -116,7 +116,7 @@
                       restartPolicy: Never
                       securityContext:
                         runAsNonRoot: true
-                        runAsUser: 70 # postgres user in alpine image
+                        runAsUser: 10001
                         seccompProfile:
                           type: RuntimeDefault
                       containers:
