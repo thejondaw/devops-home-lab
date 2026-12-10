@@ -24,24 +24,17 @@ variable "secrets_manager_arns" {
 }
 
 variable "chart_versions" {
-  description = "Versions of Helm charts (updated by Renovate - see \"# renovate:\" comments)"
+  description = "ArgoCD chart version - add-on charts live in k8s/argocd/apps/values.yaml (updated by Renovate)"
   type = object({
     # renovate: datasource=helm depName=argo-cd registryUrl=https://argoproj.github.io/argo-helm
     argocd = optional(string, "10.19.0")
-    # renovate: datasource=helm depName=aws-load-balancer-controller registryUrl=https://aws.github.io/eks-charts
-    aws_load_balancer_controller = optional(string, "3.6.3")
-    # renovate: datasource=helm depName=external-secrets registryUrl=https://charts.external-secrets.io
-    external_secrets = optional(string, "2.15.0")
-    # renovate: datasource=helm depName=reloader registryUrl=https://stakater.github.io/stakater-charts
-    reloader = optional(string, "2.2.21")
-    # renovate: datasource=docker depName=public.ecr.aws/karpenter/karpenter
-    karpenter = optional(string, "1.15.4")
-    # renovate: datasource=helm depName=kyverno registryUrl=https://kyverno.github.io/kyverno
-    kyverno = optional(string, "3.10.0")
-    # renovate: datasource=helm depName=falco registryUrl=https://falcosecurity.github.io/charts
-    falco = optional(string, "9.2.2")
   })
   default = {}
+}
+
+variable "argocd_values" {
+  description = "ArgoCD Helm values YAML - k8s/argocd/values.yaml, shared with local k3d"
+  type        = string
 }
 
 variable "image_signing" {

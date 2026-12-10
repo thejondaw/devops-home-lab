@@ -1,0 +1,32 @@
+# Cluster add-ons: CRDs, webhooks, ClusterRoles = cluster-wide kinds by nature
+# Limit = sources: ONLY this repo & pinned add-on charts, ONLY add-on namespaces
+{{- $repos := list .Values.repoURL }}
+{{- $namespaces := list }}
+{{- range $name, $addon := .Values.addons }}
+{{- if $addon.chart }}{{ $repos = append $repos $addon.chart.repoURL }}{{ end }}
+{{- $namespaces = append $namespaces $addon.namespace }}
+{{- end }}
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10" # Before add-ons
+  finalizers:
+    # Deleted AFTER all Applications
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Cluster add-ons of {{ .Values.environment }} environment
+  sourceRepos:
+    {{- range $repos | uniq | sortAlpha }}
+    - {{ . }}
+    {{- end }}
+  destinations:
+    {{- range $namespaces | uniq | sortAlpha }}
+    - server: https://kubernetes.default.svc
+      namespace: {{ . }}
+    {{- end }}
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

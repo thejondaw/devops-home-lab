@@ -17,5 +17,8 @@ Short documents that capture an important decision: context, the decision itself
 | [0011](0011-cluster-hardening.md) | Cluster hardening: NetworkPolicy & Bottlerocket | Accepted |
 | [0012](0012-signed-images-admission.md) | Signed images admission: cosign & Kyverno | Accepted |
 | [0013](0013-runtime-security.md) | Runtime security: Falco, kube-bench, live ZAP | Accepted |
+| [0014](0014-gitops-for-add-ons.md) | GitOps for add-ons, Grafana, Policy Reporter, local k3d | Accepted |
+| [0015](0015-database-backups.md) | Database backups: AWS Backup & restore drill | Accepted |
+| [0016](0016-resilience-tests-and-non-goals.md) | Resilience tests & deliberate non-goals | Accepted |
 
 New ADR: copy [template.md](template.md), next number, PR title `docs(adr): ...`.

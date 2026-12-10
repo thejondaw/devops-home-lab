@@ -46,6 +46,7 @@
           check_mode: false
 
         # Fresh apply - ArgoCD needs a few minutes to sync & pods to start
+        # Add-ons too (ADR-0014): waves serial, first sync of CRDs ~10 min
         - name: ArgoCD apps Synced & Healthy
           kubernetes.core.k8s_info:
             kubeconfig: "{{ kubeconfig.path }}"
@@ -54,11 +55,50 @@
             namespace: argocd
           register: apps
           until: >-
-            apps.resources | length >= 2
+            apps.resources | map(attribute='metadata.name') | list is superset(expected_apps)
             and apps.resources | map(attribute='status.sync.status', default='') | unique == ['Synced']
             and apps.resources | map(attribute='status.health.status', default='') | unique == ['Healthy']
-          retries: 60
+          retries: 90
           delay: 10
+          vars:
+            expected_apps: [apps, api, web, aws-load-balancer-controller, karpenter, karpenter-nodes, kyverno, admission-policies,
+                            pod-security, falco, external-secrets, secret-store, reloader, grafana, grafana-dashboards, policy-reporter]
+
+        # ===== Observability (ADR-0014) ===== #
+
+        - name: Read Grafana admin password
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig.path }}"
+            kind: Secret
+            namespace: monitoring
+            name: grafana
+          register: grafana_secret
+          no_log: true
+
+        # Image has NO shell - check from here through port-forward
+        - name: Port-forward Grafana
+          ansible.builtin.command:
+            argv: [timeout, "90", kubectl, --kubeconfig, "{{ kubeconfig.path }}", -n, monitoring, port-forward, svc/grafana, "13000:80"]
+          async: 120
+          poll: 0
+          changed_when: false
+
+        # Pod Identity works = datasource health OK with Grafana's OWN role
+        - name: Grafana reads CloudWatch
+          ansible.builtin.uri:
+            url: http://127.0.0.1:13000/api/datasources/uid/cloudwatch/health
+            user: admin
+            password: "{{ grafana_secret.resources[0].data['admin-password'] | b64decode }}"
+            force_basic_auth: true
+          register: grafana_cw
+          until: grafana_cw.status == 200 and grafana_cw.json.status == 'OK'
+          retries: 6
+          delay: 10
+          no_log: true # Password in task args
+
+        - name: Grafana CloudWatch status
+          ansible.builtin.debug:
+            msg: "{{ grafana_cw.json.message | default('') }}"
 
         - name: App namespace enforces Pod Security restricted
           kubernetes.core.k8s_info:

@@ -46,5 +46,9 @@ helm/charts/*/charts/
 *.sarif
 reports/
 
-# Live reports (make kube-bench)
+# Live reports (make kube-bench, make chaos)
 /kube-bench/
+/chaos/
+
+# Local k3d state: kubeconfig, GitOps mirror (make local-up)
+/.local/

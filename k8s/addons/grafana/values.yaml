@@ -1,0 +1,56 @@
+# Grafana on CloudWatch (ADR-0014): NO Prometheus, NO storage. Login: port-forward, admin password in Secret "grafana"
+# AWS access: Pod Identity (Terraform), region from root app env
+serviceAccount:
+  name: grafana # Pod Identity association (Terraform)
+automountServiceAccountToken: false # NO sidecars - nothing talks to Kubernetes API
+rbac:
+  create: false
+testFramework:
+  enabled: false
+persistence:
+  enabled: false # Dashboards & datasource = code, restart loses nothing
+
+grafana.ini:
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+    check_for_plugin_updates: false
+  users:
+    allow_sign_up: false
+  auth.anonymous:
+    enabled: false
+
+# Official sample: https://grafana.com/docs/grafana/latest/datasources/aws-cloudwatch/#provision-the-data-source
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: CloudWatch
+        uid: cloudwatch
+        type: cloudwatch
+        isDefault: true
+        jsonData:
+          authType: default # AWS SDK chain -> Pod Identity
+          defaultRegion: default # AWS_REGION env
+
+# Dashboards from ConfigMap of grafana-dashboards app - files, NO sidecar
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: devops-home-lab
+        folder: devops-home-lab
+        type: file
+        disableDeletion: true
+        editable: false # Change in Git, NOT in UI
+        options:
+          path: /var/lib/grafana/dashboards/devops-home-lab
+dashboardsConfigMaps:
+  devops-home-lab: grafana-dashboards
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi

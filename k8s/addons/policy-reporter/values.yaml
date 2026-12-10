@@ -1,0 +1,12 @@
+# Kyverno PolicyReports as UI - port-forward ONLY, NO ingress
+ui:
+  enabled: true
+plugin:
+  kyverno:
+    enabled: true
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 128Mi

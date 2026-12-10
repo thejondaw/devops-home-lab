@@ -1,0 +1,101 @@
+# Chaos drill under steady load: graceful node loss, then hard node kill. Site must keep answering (ADR-0016)
+# make chaos (target=local: k3d) | make chaos target=aws (AWS credentials, TF_STATE_BUCKET; CI with resilience=true). Report: chaos/
+- name: Chaos drill
+  hosts: localhost
+  gather_facts: false
+  vars:
+    target: local
+    stack: prod
+    region: us-east-2
+    repo_root: "{{ playbook_dir | dirname }}"
+    report_dir: "{{ repo_root }}/chaos"
+    k6_image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+    # N-1: drain leaves ONE api pod (PDB). api CPU-bound (100m, new DB connection per request) - one pod ~2.5 req/s on k3d
+    rate: 2
+    phase_duration: 3m
+    phases:
+      # Drain respects PDB & readiness. k3d measured 99.45% - few requests hit pod mid-eviction
+      - name: graceful
+        min_success: 0.98
+      # Dead node stays in Service endpoints until NotReady (~40s): worst case ALL traffic there = 40 of 180s. 0.75 = <= 45s outage. k3d measured 81.4%
+      - name: hard
+        min_success: 0.75
+
+  tasks:
+    - name: Report dir
+      ansible.builtin.file:
+        path: "{{ report_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Local target
+      when: target == 'local'
+      ansible.builtin.set_fact:
+        kubeconfig_path: "{{ repo_root }}/.local/kubeconfig"
+        url: http://k3d-devops-home-lab-serverlb/ # Traefik via k3d load balancer, SAME docker network
+        docker_network: k3d-devops-home-lab
+        victim_selector: ["!node-role.kubernetes.io/control-plane"]
+
+    - name: AWS target
+      when: target == 'aws'
+      block:
+        - name: Read site URL & cluster name
+          ansible.builtin.command:
+            argv: [terragrunt, output, --non-interactive, --log-level, error, -raw, "{{ item.output }}"]
+            chdir: "{{ repo_root }}/terraform/live/{{ stack }}/{{ item.layer }}"
+          loop:
+            - {layer: edge, output: url}
+            - {layer: eks, output: cluster_name}
+          register: outputs
+          changed_when: false
+          check_mode: false
+
+        - name: Temp kubeconfig
+          ansible.builtin.tempfile:
+            suffix: .kubeconfig
+          register: kubeconfig
+
+        - name: Write kubeconfig
+          ansible.builtin.command: >-
+            aws eks update-kubeconfig --name {{ outputs.results[1].stdout }} --region {{ region }} --kubeconfig {{ kubeconfig.path }}
+          changed_when: false
+
+        - name: AWS facts
+          ansible.builtin.set_fact:
+            kubeconfig_path: "{{ kubeconfig.path }}"
+            url: "{{ outputs.results[0].stdout }}" # Real path: CloudFront -> ALB -> pods
+            docker_network: host
+            victim_selector: ["karpenter.sh/nodepool=apps"]
+
+    - name: Run phases
+      ansible.builtin.include_tasks: tasks/chaos-phase.yml
+      loop: "{{ phases }}"
+      loop_control:
+        loop_var: phase
+        label: "{{ phase.name }}"
+
+    - name: Results
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.name }}: victim {{ item.victim }}, success {{ '%.4f' | format(item.summary.metrics.checks.value) }}
+          (min {{ item.min_success }}), {{ item.summary.metrics.checks.fails }} failed of
+          {{ item.summary.metrics.checks.passes + item.summary.metrics.checks.fails }},
+          p95 {{ item.summary.metrics.http_req_duration['p(95)'] | round(0) | int }} ms
+      loop: "{{ phase_results }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Site survived every phase
+      ansible.builtin.assert:
+        that: item.summary.metrics.checks.value >= item.min_success
+        fail_msg: "{{ item.name }}: success {{ item.summary.metrics.checks.value }} < {{ item.min_success }}"
+        quiet: true
+      loop: "{{ phase_results }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Remove kubeconfig
+      when: target == 'aws'
+      ansible.builtin.file:
+        path: "{{ kubeconfig_path }}"
+        state: absent

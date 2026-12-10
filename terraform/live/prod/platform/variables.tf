@@ -37,6 +37,11 @@ variable "gitops" {
   })
 }
 
+variable "argocd_values" {
+  description = "ArgoCD Helm values YAML (terragrunt.hcl reads k8s/argocd/values.yaml)"
+  type        = string
+}
+
 # From dependencies (terragrunt.hcl)
 
 variable "vpc_id" {

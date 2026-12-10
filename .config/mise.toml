@@ -2,6 +2,8 @@
 [tools]
 aws-cli = "2.43.4"
 gh = "2.106.1"
+helm = "4.3.3" # Local k3d: ArgoCD install (make local-up)
+k3d = "5.9.0" # Local cluster (make local-up)
 kubectl = "1.36.7" # EKS 1.36 - kubectl within ONE minor
 python = "3.13.18" # ansible-core 2.22 needs >= 3.13, make creates .venv from it
 terraform = "1.15.3" # Same as TF_VERSION in workflows

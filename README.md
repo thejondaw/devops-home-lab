@@ -13,12 +13,16 @@ Production-style platform for a three-tier Node.js app on AWS EKS - built & run 
 | Area | What | Where to look |
 | --- | --- | --- |
 | Infrastructure as Code | 6 tested Terraform modules, Terragrunt drives layers in dependency order | [terraform/](terraform/), [ADR-0007](docs/adr/0007-terragrunt-for-live-layers.md) |
-| GitOps | ArgoCD app of apps, NO infrastructure IDs in Git - Terraform passes them | [k8s/argocd/](k8s/argocd/), [ADR-0004](docs/adr/0004-gitops-and-image-promotion.md) |
+| GitOps | ArgoCD manages apps AND all 13 add-ons, NO infrastructure IDs in Git - Terraform passes them | [k8s/argocd/](k8s/argocd/), [ADR-0004](docs/adr/0004-gitops-and-image-promotion.md), [ADR-0014](docs/adr/0014-gitops-for-add-ons.md) |
 | Release flow | GitFlow-lite, rc image promoted to release - NOT rebuilt, automatic tag & GitHub Release | [release.yaml](.github/workflows/release.yaml), [ADR-0003](docs/adr/0003-branching-strategy.md) |
 | Zero static keys | GitHub -> AWS via OIDC, 3 CI roles split by OIDC subject, pods via Pod Identity | [global layer](terraform/live/global/main.tf), [ADR-0010](docs/adr/0010-ci-roles-by-oidc-subject.md) |
 | Supply chain | Images signed keyless (cosign), cluster admits ONLY our signed release images | [ADR-0012](docs/adr/0012-signed-images-admission.md) |
 | Runtime security | Falco on every node -> CloudWatch alarm -> email, default-deny NetworkPolicy, Bottlerocket nodes | [ADR-0011](docs/adr/0011-cluster-hardening.md), [ADR-0013](docs/adr/0013-runtime-security.md) |
 | Autoscaling | HPA 2-6 pods, Karpenter spot nodes with interruption handling | [ADR-0009](docs/adr/0009-autoscaling-karpenter-and-hpa.md) |
+| Resilience | Chaos drill under load: graceful & hard node loss, site must keep answering | [ansible/chaos.yml](ansible/chaos.yml), [ADR-0016](docs/adr/0016-resilience-tests-and-non-goals.md) |
+| Backups | AWS Backup outlives nightly destroy, restore drill proves it | [ADR-0015](docs/adr/0015-database-backups.md) |
+| Observability | Grafana on CloudWatch, dashboards as code, Policy Reporter UI | [k8s/addons/](k8s/addons/), [ADR-0014](docs/adr/0014-gitops-for-add-ons.md) |
+| Local loop | Same GitOps on k3d, $0 - ArgoCD syncs uncommitted working tree | [k8s/local/](k8s/local/), [ansible/local.yml](ansible/local.yml) |
 | Cost | ~$0.22/hour while up, $0 down, destroyed nightly | [ADR-0005](docs/adr/0005-cost-optimized-single-environment.md) |
 | Verification | Smoke test after every apply proves the site works AND is locked down | [ansible/smoke.yml](ansible/smoke.yml) |
 
@@ -36,12 +40,13 @@ Details: [docs/architecture.md](docs/architecture.md)
 
 | Layer | Tools |
 | --- | --- |
-| Cloud | AWS: VPC, EKS, RDS, CloudFront, ALB, Secrets Manager, CloudWatch, SNS |
-| Infrastructure | Terraform, Terragrunt, Ansible |
+| Cloud | AWS: VPC, EKS, RDS, CloudFront, ALB, Secrets Manager, CloudWatch, SNS, Backup |
+| Infrastructure | Terraform, Terragrunt, Ansible, k3d (local) |
 | Kubernetes | EKS, Helm, ArgoCD, Karpenter, HPA, External Secrets, Reloader, Bottlerocket |
 | CI/CD | GitHub Actions, GHCR, Renovate |
 | Security | cosign, Kyverno, ValidatingAdmissionPolicy, Falco, Trivy, Checkov, gitleaks, CodeQL, Semgrep, OWASP ZAP, Prowler, kube-bench |
-| Observability | CloudWatch Container Insights, 13 alarms -> email |
+| Observability | CloudWatch Container Insights, 13 alarms -> email, Grafana, Policy Reporter |
+| Testing | Terraform test, k6 load, chaos drill, restore drill |
 
 ## DevSecOps
 
@@ -82,7 +87,10 @@ Each significant choice is an [ADR](docs/adr/) - context, decision with price ta
 | [0009](docs/adr/0009-autoscaling-karpenter-and-hpa.md) | Karpenter & HPA |
 | [0010](docs/adr/0010-ci-roles-by-oidc-subject.md) | CI roles by OIDC subject |
 | [0012](docs/adr/0012-signed-images-admission.md) | Signed images admission |
-| [All 13](docs/adr/) | |
+| [0014](docs/adr/0014-gitops-for-add-ons.md) | GitOps for add-ons, Grafana, local k3d |
+| [0015](docs/adr/0015-database-backups.md) | Database backups & restore drill |
+| [0016](docs/adr/0016-resilience-tests-and-non-goals.md) | Resilience tests & deliberate non-goals (canary, Multi-AZ, public API) |
+| [All 16](docs/adr/) | |
 
 ## Cost
 
@@ -97,10 +105,13 @@ Breakdown: [docs/architecture.md#cost](docs/architecture.md#cost)
 ```
 apps/                 api & web - kept as delivered
 helm/charts/          App charts
-k8s/argocd/           App of apps & AppProject
+k8s/argocd/           ArgoCD values, app of apps, AppProjects
+k8s/addons/           Add-on values & own charts (NodePool, policies, dashboards)
+k8s/local/            k3d cluster, local Postgres, git mirror
 terraform/modules/    Tested modules: network, eks, database, edge, platform, monitoring
 terraform/live/       Terragrunt: root.hcl, global, prod/<layer>
-ansible/              Bootstrap, smoke test, kube-bench, pre-destroy
+ansible/              Bootstrap, smoke, kube-bench, pre-destroy, local k3d, chaos, backup & restore
+tests/load/           k6 load script
 .github/workflows/    CI, release, infrastructure, security scans
 .github/actions/      Shared tool installer, IaC setup
 .config/              Linter & scanner configs
@@ -115,7 +126,7 @@ Prerequisites: `git`, `make`, [Docker](https://docs.docker.com/engine/install/) 
 
 ```shell
 git clone https://github.com/thejondaw/devops-home-lab.git && cd devops-home-lab
-mise trust && mise install   # Trust repo config once, then aws, gh, kubectl, python, terraform, terragrunt
+mise trust && mise install   # Trust repo config once, then aws, gh, helm, k3d, kubectl, python, terraform, terragrunt
 ```
 
 ### Local - $0
@@ -124,6 +135,14 @@ mise trust && mise install   # Trust repo config once, then aws, gh, kubectl, py
 make up        # web http://localhost:4000, api http://localhost:3000/api/status
 make e2e       # stack + web -> api -> database check
 make down
+```
+
+Full platform on k3d - ArgoCD, add-ons, apps from working tree (~10 min first time, ~6 GB RAM):
+
+```shell
+make local-up     # http://localhost:8080
+make chaos        # load + node loss drill
+make local-down
 ```
 
 ### AWS - ~35 min, ~$0.22/hour
@@ -158,6 +177,9 @@ make down
 | `make bootstrap ALERT_EMAIL=` | One-time AWS setup (`bootstrap-check` - dry run) |
 | `make smoke` | Live checks: site works & locked down |
 | `make kube-bench` | CIS EKS benchmark on live cluster |
+| `make local-up` / `local-sync` / `local-down` | k3d with ArgoCD & ALL add-ons from working tree |
+| `make chaos` (`target=aws`) | Load + node loss drill, report in `chaos/` |
+| `make backup` / `restore-test` | On-demand RDS backup / restore drill (AWS) |
 | `make bump VERSION=x.y.z` | Version everywhere (release branch) |
 | `make help` | All targets |
 
@@ -169,6 +191,9 @@ make down
 | API (local) | http://localhost:3000/api/status |
 | Web (AWS) | `https://<id>.cloudfront.net` - Infrastructure workflow summary |
 | ArgoCD (AWS) | https://localhost:8080 - port-forward command in workflow summary |
+| Grafana (AWS) | http://localhost:3000 - port-forward command in workflow summary |
+| Site (k3d) | http://localhost:8080 |
+| ArgoCD / Grafana / Policy Reporter (k3d) | https://localhost:8081, http://localhost:3001, http://localhost:8082 - `make local-up` prints port-forwards |
 
 ## More
 

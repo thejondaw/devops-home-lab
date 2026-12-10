@@ -1,0 +1,53 @@
+{{- range $name, $addon := .Values.addons }}
+{{- if $addon.enabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ $addon.wave | quote }}
+    {{- with $addon.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- include "apps.finalizers" $ | nindent 2 }}
+spec:
+  project: platform
+  {{- if $addon.path }}
+  source:
+    repoURL: {{ $.Values.repoURL }}
+    targetRevision: {{ $.Values.targetRevision }}
+    path: {{ $addon.path }}
+    helm:
+      releaseName: {{ $name }}
+      valuesObject:
+        {{- toYaml ($addon.values | default dict) | nindent 8 }}
+  {{- else }}
+  # Upstream chart + our values file from Git ($values) + environment values
+  sources:
+    - repoURL: {{ $addon.chart.repoURL }}
+      chart: {{ $addon.chart.name }}
+      targetRevision: {{ $addon.chart.version | quote }}
+      helm:
+        releaseName: {{ $name }}
+        valueFiles:
+          - $values/k8s/addons/{{ $name }}/values.yaml
+        valuesObject:
+          {{- toYaml ($addon.values | default dict) | nindent 10 }}
+    - repoURL: {{ $.Values.repoURL }}
+      targetRevision: {{ $.Values.targetRevision }}
+      ref: values
+  {{- end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $addon.namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # Big CRDs (Kyverno, Karpenter) exceed client-side annotation limit
+{{- end }}
+{{- end }}

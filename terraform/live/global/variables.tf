@@ -20,3 +20,14 @@ variable "budget_limit" {
   type        = string
   default     = "150"
 }
+
+variable "backup_retention_days" {
+  description = "Days AWS Backup keeps recovery points (daily plan & on-demand before destroy)"
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.backup_retention_days >= 1 && var.backup_retention_days <= 35
+    error_message = "Retention must be 1-35 days."
+  }
+}

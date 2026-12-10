@@ -1,0 +1,24 @@
+# Local root app - same chart as AWS (Terraform), values from k8s/local/apps-values.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apps
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git://gitops-mirror/devops-home-lab.git
+    targetRevision: main
+    path: k8s/argocd/apps
+    helm:
+      valueFiles:
+        - ../../local/apps-values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

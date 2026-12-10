@@ -7,7 +7,7 @@ SHELL := /usr/bin/env bash
 
 APPS              := api web
 MODULES           := $(notdir $(wildcard terraform/modules/*))
-CHARTS            := $(wildcard helm/charts/*/) k8s/argocd/apps/
+CHARTS            := $(wildcard helm/charts/*/) k8s/argocd/apps/ $(dir $(wildcard k8s/addons/*/Chart.yaml))
 KUBERNETES_VERSION ?= 1.36.0
 CRD_SCHEMAS       := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
@@ -98,7 +98,7 @@ security: ## Blocking checks: secrets (gitleaks), IaC (Checkov, Trivy), Dockerfi
 	gitleaks git --redact --exit-code 1 .
 	checkov --config-file .config/checkov.yaml
 	trivy config --severity CRITICAL,HIGH,MEDIUM --ignorefile .config/trivyignore.yaml --skip-dirs .venv --skip-dirs '**/.terraform' --skip-dirs '**/.terragrunt-cache' --exit-code 1 . # Local downloads - NOT ours
-	hadolint --config .config/hadolint.yaml apps/*/Dockerfile
+	hadolint --config .config/hadolint.yaml apps/*/Dockerfile k8s/local/gitops-mirror/Dockerfile
 	actionlint
 	zizmor --min-severity medium .github/workflows
 	shellcheck scripts/*.sh
@@ -146,7 +146,7 @@ ansible-install: $(VENV)/.installed ## Python venv & collections for Ansible (pi
 .PHONY: ansible-lint
 ansible-lint: $(VENV)/.installed ## ansible-lint (production profile) & syntax check
 	ansible-lint ansible/
-	@for p in ansible/bootstrap.yml ansible/smoke.yml ansible/pre-destroy.yml ansible/kube-bench.yml; do $(VENV)/bin/ansible-playbook --syntax-check $$p; done
+	@for p in ansible/bootstrap.yml ansible/smoke.yml ansible/pre-destroy.yml ansible/kube-bench.yml ansible/local.yml ansible/chaos.yml ansible/backup.yml ansible/restore-test.yml; do $(VENV)/bin/ansible-playbook --syntax-check $$p; done
 
 .PHONY: bootstrap
 bootstrap: $(VENV)/.installed ## One-time AWS account setup: make bootstrap ALERT_EMAIL=you@example.com
@@ -165,6 +165,32 @@ smoke: $(VENV)/.installed ## Live checks: site, ArgoCD, lockdown (AWS credential
 kube-bench: $(VENV)/.installed ## CIS EKS benchmark on live cluster - report in kube-bench/ (AWS credentials, TF_STATE_BUCKET)
 	@[ -n "$${TF_STATE_BUCKET:-}" ] || { echo "Set TF_STATE_BUCKET (bucket from make bootstrap)"; exit 1; }
 	$(VENV)/bin/ansible-playbook ansible/kube-bench.yml
+
+# Local GitOps - k3d, NO AWS
+
+.PHONY: chaos
+chaos: $(VENV)/.installed ## Load + node loss drill: target=local (k3d) | target=aws. Report in chaos/
+	$(VENV)/bin/ansible-playbook ansible/chaos.yml -e target=$(or $(target),local)
+
+.PHONY: backup
+backup: $(VENV)/.installed ## On-demand AWS Backup of RDS (AWS credentials, TF_STATE_BUCKET)
+	$(VENV)/bin/ansible-playbook ansible/backup.yml
+
+.PHONY: restore-test
+restore-test: $(VENV)/.installed ## Backup -> restore to temp RDS -> query -> delete (~25 min, ~$0.02)
+	$(VENV)/bin/ansible-playbook ansible/restore-test.yml
+
+.PHONY: local-up
+local-up: $(VENV)/.installed ## Local k3d: ArgoCD + ALL add-ons + apps from working tree (http://localhost:8080)
+	$(VENV)/bin/ansible-playbook ansible/local.yml
+
+.PHONY: local-sync
+local-sync: $(VENV)/.installed ## Push working tree to local ArgoCD & wait Synced/Healthy
+	$(VENV)/bin/ansible-playbook ansible/local.yml -e step=sync
+
+.PHONY: local-down
+local-down: $(VENV)/.installed ## Delete local k3d cluster & mirror
+	$(VENV)/bin/ansible-playbook ansible/local.yml -e step=down
 
 # Release
 

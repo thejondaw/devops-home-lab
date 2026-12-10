@@ -1,0 +1,10 @@
+# Mounted by Grafana as files (dashboardsConfigMaps) - edit JSON in Git, NOT in UI
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+data:
+  {{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
+  {{ base $path }}: |-
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}

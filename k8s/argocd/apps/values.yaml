@@ -28,3 +28,130 @@ database:
   port: 5432
   name: ""
   secretArn: ""
+
+# Cluster add-ons, project "platform" (ADR-0014). Wave = order: child app Healthy BEFORE next wave
+# chart: upstream chart + k8s/addons/<name>/values.yaml | path: our chart in k8s/addons/<name>
+# values: environment data from Terraform, merged over Git values
+addons:
+  # Webhook mutates EVERY Service - MUST be ready first
+  aws-load-balancer-controller:
+    enabled: true
+    wave: -4
+    namespace: kube-system
+    chart:
+      repoURL: https://aws.github.io/eks-charts
+      name: aws-load-balancer-controller
+      # renovate: datasource=helm depName=aws-load-balancer-controller registryUrl=https://aws.github.io/eks-charts
+      version: 3.6.3
+    values: {}
+  external-secrets:
+    enabled: true
+    wave: -3
+    namespace: external-secrets
+    chart:
+      repoURL: https://charts.external-secrets.io
+      name: external-secrets
+      # renovate: datasource=helm depName=external-secrets registryUrl=https://charts.external-secrets.io
+      version: 2.15.0
+    values: {}
+  reloader:
+    enabled: true
+    wave: -3
+    namespace: kube-system
+    chart:
+      repoURL: https://stakater.github.io/stakater-charts
+      name: reloader
+      # renovate: datasource=helm depName=reloader registryUrl=https://stakater.github.io/stakater-charts
+      version: 2.2.21
+    values: {}
+  # OCI repository declared in k8s/argocd/values.yaml (public ECR, anonymous)
+  karpenter:
+    enabled: true
+    wave: -3
+    namespace: kube-system
+    chart:
+      repoURL: public.ecr.aws/karpenter
+      name: karpenter
+      # renovate: datasource=docker depName=public.ecr.aws/karpenter/karpenter
+      version: 1.15.4
+    values: {}
+  kyverno:
+    enabled: true
+    wave: -3
+    namespace: kyverno
+    # Kyverno docs for ArgoCD: https://kyverno.io/docs/installation/platform-notes/
+    annotations:
+      argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
+    chart:
+      repoURL: https://kyverno.github.io/kyverno
+      name: kyverno
+      # renovate: datasource=helm depName=kyverno registryUrl=https://kyverno.github.io/kyverno
+      version: 3.10.0
+    values: {}
+  falco:
+    enabled: true
+    wave: -3
+    namespace: falco
+    chart:
+      repoURL: https://falcosecurity.github.io/charts
+      name: falco
+      # renovate: datasource=helm depName=falco registryUrl=https://falcosecurity.github.io/charts
+      version: 9.2.2
+    values: {}
+  grafana-dashboards:
+    enabled: true
+    wave: -3
+    namespace: monitoring
+    path: k8s/addons/grafana-dashboards
+    values: {}
+  grafana:
+    enabled: true
+    wave: -3
+    namespace: monitoring
+    chart:
+      repoURL: https://grafana-community.github.io/helm-charts
+      name: grafana
+      # renovate: datasource=helm depName=grafana registryUrl=https://grafana-community.github.io/helm-charts
+      version: 14.9.0
+    values: {}
+  # Need Kyverno CRDs
+  admission-policies:
+    enabled: true
+    wave: -2
+    namespace: kyverno
+    path: k8s/addons/admission-policies
+    values: {}
+  pod-security:
+    enabled: true
+    wave: -2
+    namespace: kyverno
+    chart:
+      repoURL: https://kyverno.github.io/kyverno
+      name: kyverno-policies
+      # renovate: datasource=helm depName=kyverno-policies registryUrl=https://kyverno.github.io/kyverno
+      version: 3.10.0
+    values: {}
+  policy-reporter:
+    enabled: true
+    wave: -2
+    namespace: policy-reporter
+    chart:
+      repoURL: https://kyverno.github.io/policy-reporter
+      name: policy-reporter
+      # renovate: datasource=helm depName=policy-reporter registryUrl=https://kyverno.github.io/policy-reporter
+      version: 3.11.2
+    values: {}
+  # Need External Secrets CRDs
+  secret-store:
+    enabled: true
+    wave: -2
+    namespace: external-secrets
+    path: k8s/addons/secret-store
+    values: {}
+  # Need Karpenter CRDs. Deleted FIRST on destroy - Karpenter drains its nodes while running
+  karpenter-nodes:
+    enabled: true
+    wave: -2
+    namespace: kube-system
+    path: k8s/addons/karpenter-nodes
+    values: {}

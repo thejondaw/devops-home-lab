@@ -1,6 +1,6 @@
-# Karpenter nodes are NOT in Terraform state - remove them BEFORE destroy, else VPC delete hangs
+# Add-ons & apps are ArgoCD apps, Karpenter nodes NOT in Terraform state - remove in order BEFORE destroy, else VPC delete hangs
 # CI runs it before every destroy. Safe on half-built or empty environment
-- name: Remove Karpenter nodes
+- name: Remove ArgoCD apps & Karpenter nodes
   hosts: localhost
   gather_facts: false
   vars:
@@ -28,8 +28,8 @@
       register: kubeconfig
       changed_when: false
 
-    # Graceful: Karpenter drains & terminates its own nodes
-    - name: Delete NodePools
+    # Graceful: reverse sync waves - Karpenter drains its nodes while still running (ansible/tasks/delete-apps.yml)
+    - name: Delete apps in order
       block:
         - name: Write kubeconfig
           ansible.builtin.command: >-
@@ -37,39 +37,17 @@
           changed_when: false
           check_mode: false
 
-        - name: List NodePools
-          kubernetes.core.k8s_info:
+        # karpenter-nodes waits for NodeClass finalizer = ALL Karpenter instances terminated
+        - name: Delete ArgoCD apps
+          ansible.builtin.include_tasks: tasks/delete-apps.yml
+          vars:
             kubeconfig: "{{ kubeconfig.path }}"
-            api_version: karpenter.sh/v1
-            kind: NodePool
-          register: node_pools
-
-        - name: Delete NodePool
-          kubernetes.core.k8s:
-            kubeconfig: "{{ kubeconfig.path }}"
-            api_version: karpenter.sh/v1
-            kind: NodePool
-            name: "{{ item.metadata.name }}"
-            state: absent
-          loop: "{{ node_pools.resources }}"
-          loop_control:
-            label: "{{ item.metadata.name }}"
-
-        - name: Wait - ALL NodeClaims gone
-          kubernetes.core.k8s_info:
-            kubeconfig: "{{ kubeconfig.path }}"
-            api_version: karpenter.sh/v1
-            kind: NodeClaim
-          register: node_claims
-          until: node_claims.resources | length == 0
-          retries: 60
-          delay: 10
 
       # Cluster or Karpenter broken - fallback below
       rescue:
         - name: Graceful cleanup failed
           ansible.builtin.debug:
-            msg: Karpenter did NOT clean up - terminating its instances directly
+            msg: Graceful cleanup failed - terminating Karpenter instances directly
 
       always:
         - name: Remove kubeconfig
@@ -94,4 +72,24 @@
         region: "{{ region }}"
         instance_ids: "{{ leftovers.instances | map(attribute='instance_id') | list }}"
         state: absent
+        wait: true
+
+    # Restore drill died midway (ansible/restore-test.yml) - its RDS holds subnet group, VPC delete fails
+    - name: Read database identifier
+      ansible.builtin.command:
+        argv: [terragrunt, output, --non-interactive, --log-level, error, -raw, db_identifier]
+        chdir: "{{ live_dir }}/database"
+      register: db
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Delete leftover restore-drill database
+      when: db.rc == 0 and db.stdout | length > 0
+      amazon.aws.rds_instance:
+        region: "{{ region }}"
+        db_instance_identifier: "{{ db.stdout }}-restore-test"
+        state: absent
+        skip_final_snapshot: true
+        delete_automated_backups: true
         wait: true

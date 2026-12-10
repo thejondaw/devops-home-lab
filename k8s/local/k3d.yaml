@@ -1,0 +1,22 @@
+# Local cluster for GitOps tests ($0): 1 server + 2 agents - chaos test kills an agent (ansible/local.yml)
+# https://k3d.io/stable/usage/configfile/
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: devops-home-lab
+servers: 1
+agents: 2
+image: rancher/k3s:v1.36.7-k3s1@sha256:554a006738a9a290295ac4bcd3c14ec850e75da3bec7b112da4131d5f9ab202f
+ports:
+  # Traefik (k3s default) -> web Ingress. Localhost ONLY
+  - port: 127.0.0.1:8080:80
+    nodeFilters: [loadbalancer]
+options:
+  k3s:
+    extraArgs:
+      # Rootless Docker: kubelet can NOT open /dev/kmsg
+      - arg: --kubelet-arg=feature-gates=KubeletInUserNamespace=true
+        nodeFilters: [all]
+  kubeconfig:
+    updateDefaultKubeconfig: false # Own kubeconfig - NEVER touches EKS context
+    switchCurrentContext: false

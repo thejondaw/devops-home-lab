@@ -1,0 +1,113 @@
+# ONE chaos phase: k6 load in background -> lose busiest app node -> wait load end -> wait recovery. Var: phase {name, min_success}
+- name: "Start load - {{ phase.name }}"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --user=0:0 # Writes report into mounted dir
+      - --network={{ docker_network }}
+      - --volume={{ repo_root }}/tests/load:/scripts:ro
+      - --volume={{ report_dir }}:/out
+      - "{{ k6_image }}"
+      - run
+      - --quiet
+      - --env=TARGET_URL={{ url }}
+      - --env=RATE={{ rate }}
+      - --env=DURATION={{ phase_duration }}
+      - --env=MIN_SUCCESS={{ phase.min_success }}
+      - --summary-export=/out/{{ phase.name }}.json
+      - /scripts/site.js
+  async: 900
+  poll: 0
+  register: k6_job
+  changed_when: false
+
+- name: "Steady load first - {{ phase.name }}"
+  ansible.builtin.pause:
+    seconds: 30
+
+- name: "Find app pods - {{ phase.name }}"
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig_path }}"
+    kind: Pod
+    namespace: app
+    label_selectors: ["app.kubernetes.io/name={{ item }}"]
+    field_selectors: [status.phase=Running]
+  loop: [web, api]
+  register: app_pods
+
+# Nodes we may kill: Karpenter nodes (AWS) or k3d agents - server keeps cluster alive
+- name: "Candidate nodes - {{ phase.name }}"
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig_path }}"
+    kind: Node
+    label_selectors: "{{ victim_selector }}"
+  register: candidates
+
+# Node with web AND api pod = worst case
+- name: "Pick victim node - {{ phase.name }}"
+  vars:
+    allowed: "{{ candidates.resources | map(attribute='metadata.name') | list }}"
+    web_nodes: "{{ app_pods.results[0].resources | map(attribute='spec.nodeName') | select('in', allowed) | list }}"
+    api_nodes: "{{ app_pods.results[1].resources | map(attribute='spec.nodeName') | select('in', allowed) | list }}"
+  ansible.builtin.set_fact:
+    victim: "{{ web_nodes | intersect(api_nodes) | first | default(web_nodes | first) }}"
+
+- name: "Graceful node loss (spot interruption path) - {{ phase.name }}"
+  when: phase.name == 'graceful'
+  ansible.builtin.command:
+    # AWS: Karpenter finalizer cordons, drains by PDB, terminates instance. k3d: drain by PDB
+    argv: "{{ ['kubectl', '--kubeconfig', kubeconfig_path, 'delete', 'node', victim, '--wait=false'] if target == 'aws'
+              else ['kubectl', '--kubeconfig', kubeconfig_path, 'drain', victim, '--ignore-daemonsets', '--delete-emptydir-data', '--timeout=180s'] }}"
+  changed_when: true
+
+- name: "Read instance of victim - {{ phase.name }}"
+  when: phase.name == 'hard' and target == 'aws'
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig_path }}"
+    kind: Node
+    name: "{{ victim }}"
+  register: victim_node
+
+- name: "Hard node kill (instance failure) - {{ phase.name }}"
+  when: phase.name == 'hard'
+  ansible.builtin.command:
+    # aws:///us-east-2a/i-0abc -> i-0abc. NO drain, NO warning
+    argv: "{{ ['aws', 'ec2', 'terminate-instances', '--region', region,
+               '--instance-ids', victim_node.resources[0].spec.providerID.split('/') | last] if target == 'aws'
+              else ['docker', 'kill', victim] }}"
+  changed_when: true
+
+- name: "Wait load end - {{ phase.name }}"
+  ansible.builtin.async_status:
+    jid: "{{ k6_job.ansible_job_id }}"
+  register: k6_result
+  until: k6_result.finished
+  retries: 60
+  delay: 10
+  failed_when: false # Threshold breach = k6 rc 99 - judged in summary, recovery still runs
+
+- name: "Read k6 summary - {{ phase.name }}"
+  ansible.builtin.set_fact:
+    phase_results: >-
+      {{ phase_results | default([]) + [{'name': phase.name, 'victim': victim, 'min_success': phase.min_success,
+         'rc': k6_result.rc | default(-1), 'summary': lookup('file', report_dir ~ '/' ~ phase.name ~ '.json') | from_json}] }}
+
+- name: "K3d: return node - {{ phase.name }}"
+  when: target == 'local'
+  ansible.builtin.command:
+    argv: "{{ ['kubectl', '--kubeconfig', kubeconfig_path, 'uncordon', victim] if phase.name == 'graceful' else ['docker', 'start', victim] }}"
+  changed_when: true
+
+# AWS: Karpenter buys replacement node. Pods must be back BEFORE next phase
+- name: "Wait apps recovered - {{ phase.name }}"
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig_path }}"
+    kind: Deployment
+    namespace: app
+  register: deployments
+  until: deployments.resources | length > 0 and deployments.resources | rejectattr('status.readyReplicas', 'defined') | list | length == 0
+         and deployments.resources | map(attribute='status.readyReplicas') | min >= 2
+  retries: 60
+  delay: 10

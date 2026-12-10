@@ -1,0 +1,5 @@
+# Lint ONLY - real values from Terraform
+clusterName: ci
+nodeRole: ci-karpenter-node
+subnetIds: [subnet-00000000000000001, subnet-00000000000000002]
+securityGroupId: sg-00000000000000001

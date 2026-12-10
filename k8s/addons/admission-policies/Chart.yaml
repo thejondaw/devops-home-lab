@@ -1,0 +1,5 @@
+apiVersion: v2
+name: admission-policies
+description: App namespace admission - own registry (native VAP) & cosign signature (Kyverno) - ADR-0012
+type: application
+version: 0.1.0

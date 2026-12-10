@@ -1,0 +1,43 @@
+# Pods in app namespace: cosign keyless signature from OUR CI. Unsigned / wrong signer = rejected
+# Official sample: https://kyverno.io/docs/policy-types/image-validating-policy/
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: signed-app-images
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail # Kyverno down = NO new app pods, NOT unverified ones
+  webhookConfiguration:
+    timeoutSeconds: 15 # Registry & Rekor lookups
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.namespace }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: {{ required "images" .Values.images | quote }}
+  # Tags stay as in Git - digest rewrite would fight ArgoCD
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: false
+    required: true
+  attestors:
+    - name: ci
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              # squote: regexp backslashes are NOT YAML escapes
+              subjectRegExp: {{ required "signerSubject" .Values.signerSubject | squote }}
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: images.containers.map(image, verifyImageSignatures(image, [attestors.ci])).all(e, e > 0)
+      message: Image NOT signed by CI (cosign keyless)

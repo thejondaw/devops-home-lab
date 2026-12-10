@@ -153,3 +153,65 @@ resource "aws_budgets_budget" "monthly" {
     subscriber_email_addresses = [var.alert_email]
   }
 }
+
+# ============== Backups (ADR-0015) ============== #
+
+# Global - recovery points survive nightly destroy. RDS automated backups die WITH the instance
+resource "aws_backup_vault" "this" {
+  #checkov:skip=CKV_AWS_166:AWS-managed key - CMK adds $1/month, NO cross-account sharing here
+  name = "devops-home-lab"
+}
+
+resource "aws_backup_plan" "daily" {
+  name = "devops-home-lab-daily"
+
+  rule {
+    rule_name         = "daily"
+    target_vault_name = aws_backup_vault.this.name
+    schedule          = "cron(0 5 * * ? *)" # 05:00 UTC - BEFORE nightly destroy (08:00), when environment is up
+    start_window      = 60
+    completion_window = 180
+
+    lifecycle {
+      delete_after = var.backup_retention_days
+    }
+  }
+}
+
+data "aws_iam_policy_document" "backup_trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["backup.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "backup" {
+  name               = "devops-home-lab-backup"
+  assume_role_policy = data.aws_iam_policy_document.backup_trust.json
+}
+
+resource "aws_iam_role_policy_attachment" "backup" {
+  for_each = toset([
+    "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup",
+    "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores",
+  ])
+
+  role       = aws_iam_role.backup.name
+  policy_arn = each.value
+}
+
+# By tag - new environment's RDS joins plan with NO global change
+resource "aws_backup_selection" "tagged" {
+  name         = "tag-backup-daily"
+  plan_id      = aws_backup_plan.daily.id
+  iam_role_arn = aws_iam_role.backup.arn
+
+  selection_tag {
+    type  = "STRINGEQUALS"
+    key   = "Backup"
+    value = "daily"
+  }
+}

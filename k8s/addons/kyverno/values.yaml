@@ -1,0 +1,30 @@
+# Admission (ADR-0012) + audit reports for Policy Reporter (ADR-0014)
+# Kyverno docs for ArgoCD: https://kyverno.io/docs/installation/platform-notes/
+# Signature webhook fails CLOSED - 1 replica on dead node blocked ALL app pod creation (k3d chaos drill, ADR-0016)
+admissionController:
+  replicas: 2 # Chart enables PDB minAvailable 1 when > 1
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      nodeTaintsPolicy: Honor
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/component: admission-controller
+          app.kubernetes.io/instance: kyverno
+backgroundController:
+  enabled: false # NO generate / mutate-existing policies
+cleanupController:
+  enabled: false
+reportsController:
+  enabled: true # PolicyReports -> Policy Reporter UI
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+config:
+  preserve: false # ArgoCD deletes config on prune - per Kyverno docs
+webhooksCleanup:
+  enabled: false # Helm pre-delete hook - ArgoCD does NOT run it, pre-destroy deletes webhooks

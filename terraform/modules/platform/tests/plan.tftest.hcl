@@ -30,10 +30,11 @@ mock_provider "helm" {}
 mock_provider "kubectl" {}
 
 variables {
-  name         = "devops-home-lab-prod"
-  region       = "us-east-2"
-  cluster_name = "devops-home-lab-prod"
-  vpc_id       = "vpc-123"
+  argocd_values = "server:\n  service:\n    type: ClusterIP\n"
+  name          = "devops-home-lab-prod"
+  region        = "us-east-2"
+  cluster_name  = "devops-home-lab-prod"
+  vpc_id        = "vpc-123"
   karpenter = {
     subnet_ids        = ["subnet-a", "subnet-b"]
     security_group_id = "sg-cluster"
@@ -80,48 +81,50 @@ run "argocd_root_app" {
     condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.nodeSelector["karpenter.sh/nodepool"] == "apps"
     error_message = "Apps must be pinned to Karpenter NodePool."
   }
+
+  # Same file as local k3d - NO second copy of ArgoCD settings
+  assert {
+    condition     = length(helm_release.argocd.values) == 1 && helm_release.argocd.values[0] == var.argocd_values
+    error_message = "ArgoCD must use shared values file ONLY."
+  }
 }
 
-run "karpenter_nodes_cheap_and_locked_down" {
+run "addons_get_environment_data" {
   command = plan
 
   assert {
-    condition = contains(
-      [for r in yamldecode(kubectl_manifest.karpenter_node_pool.yaml_body).spec.template.spec.requirements : r.values if r.key == "karpenter.sh/capacity-type"],
-      ["spot"]
-    )
-    error_message = "Karpenter must buy ONLY spot capacity."
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["aws-load-balancer-controller"].values.vpcId == "vpc-123"
+    error_message = "LB controller must get VPC."
   }
 
   assert {
-    condition     = yamldecode(kubectl_manifest.karpenter_node_pool.yaml_body).spec.limits.cpu == 8
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["karpenter"].values.settings.interruptionQueue == "devops-home-lab-prod-karpenter"
+    error_message = "Karpenter must get interruption queue."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["karpenter-nodes"].values.subnetIds == ["subnet-a", "subnet-b"]
+    error_message = "Karpenter nodes must use given private subnets."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["karpenter-nodes"].values.nodeRole == "devops-home-lab-prod-karpenter-node"
+    error_message = "NodeClass must use Karpenter node role."
+  }
+
+  assert {
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["karpenter-nodes"].values.cpuLimit == 8
     error_message = "NodePool must have CPU limit - cost cap for HPA bursts."
   }
 
   assert {
-    condition     = yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.metadataOptions.httpTokens == "required"
-    error_message = "Karpenter nodes must enforce IMDSv2."
-  }
-
-  assert {
-    condition     = alltrue([for d in yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings : d.ebs.encrypted])
-    error_message = "Karpenter node disks must be encrypted."
-  }
-
-  # Bottlerocket WITHOUT xvdb = node never joins
-  assert {
-    condition     = [for d in yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.blockDeviceMappings : d.deviceName] == ["/dev/xvda", "/dev/xvdb"]
-    error_message = "Bottlerocket needs OS (xvda) & data (xvdb) volumes."
-  }
-
-  assert {
-    condition     = !endswith(yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.amiSelectorTerms[0].alias, "@latest")
+    condition     = !endswith(yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["karpenter-nodes"].values.amiAlias, "@latest")
     error_message = "AMI must be pinned - @latest replaces nodes on every AMI release."
   }
 
   assert {
-    condition     = [for t in yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.subnetSelectorTerms : t.id] == ["subnet-a", "subnet-b"]
-    error_message = "Karpenter nodes must use given private subnets."
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["grafana"].values.env.AWS_REGION == "us-east-2"
+    error_message = "Grafana must get region for CloudWatch."
   }
 }
 
@@ -138,12 +141,12 @@ run "karpenter_cpu_limit_override" {
   }
 
   assert {
-    condition     = yamldecode(kubectl_manifest.karpenter_node_pool.yaml_body).spec.limits.cpu == 4
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["karpenter-nodes"].values.cpuLimit == 4
     error_message = "cpu_limit override must reach NodePool."
   }
 
   assert {
-    condition     = startswith(yamldecode(kubectl_manifest.karpenter_node_class.yaml_body).spec.amiSelectorTerms[0].alias, "bottlerocket@v")
+    condition     = startswith(yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["karpenter-nodes"].values.amiAlias, "bottlerocket@v")
     error_message = "Null ami_alias must fall back to pinned default."
   }
 }
@@ -152,39 +155,18 @@ run "app_images_signed_and_ours_only" {
   command = plan
 
   assert {
-    condition     = yamldecode(kubectl_manifest.image_policy.yaml_body).spec.validationActions == ["Deny"] && yamldecode(kubectl_manifest.image_policy.yaml_body).spec.failurePolicy == "Fail"
-    error_message = "Image policy must deny & fail closed."
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["admission-policies"].values.images == "ghcr.io/example/devops-home-lab/*"
+    error_message = "Admission policies must get our repository prefix."
   }
 
   assert {
-    condition     = yamldecode(kubectl_manifest.image_policy.yaml_body).spec.validationConfigurations.required
-    error_message = "Signature must be required."
+    condition     = yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["admission-policies"].values.namespace == "app"
+    error_message = "Admission policies must cover app namespace."
   }
 
   assert {
-    condition     = yamldecode(kubectl_manifest.image_policy.yaml_body).spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "app"
-    error_message = "Policy must cover app namespace."
-  }
-
-  assert {
-    condition     = strcontains(yamldecode(kubectl_manifest.image_registry_policy.yaml_body).spec.validations[0].expression, "startsWith('ghcr.io/example/devops-home-lab/')")
-    error_message = "Registry allowlist must be our repository prefix."
-  }
-
-  # Kyverno ignores images outside its glob - foreign images blocked ONLY here
-  assert {
-    condition     = yamldecode(kubectl_manifest.image_registry_policy.yaml_body).spec.failurePolicy == "Fail" && yamldecode(kubectl_manifest.image_registry_policy_binding.yaml_body).spec.validationActions == ["Deny"]
-    error_message = "Registry policy must deny & fail closed."
-  }
-
-  assert {
-    condition     = yamldecode(kubectl_manifest.image_registry_policy_binding.yaml_body).spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "app"
-    error_message = "Registry policy must bind to app namespace."
-  }
-
-  assert {
-    condition     = strcontains(yamldecode(kubectl_manifest.image_registry_policy.yaml_body).spec.variables[0].expression, "initContainers") && strcontains(yamldecode(kubectl_manifest.image_registry_policy.yaml_body).spec.variables[0].expression, "ephemeralContainers")
-    error_message = "Registry policy must cover init & debug containers."
+    condition     = startswith(yamldecode(kubectl_manifest.argocd_root_app.yaml_body).spec.source.helm.valuesObject.addons["admission-policies"].values.signerSubject, "^https://github\\.com/")
+    error_message = "Signer must be anchored GitHub workflow identity."
   }
 }
 
@@ -201,4 +183,3 @@ run "image_signing_rejects_wildcard_registry" {
 
   expect_failures = [var.image_signing]
 }
-

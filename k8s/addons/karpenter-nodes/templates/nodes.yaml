@@ -1,0 +1,71 @@
+# Destroy: NodeClass finalizer waits until Karpenter terminated ALL its instances - pre-destroy deletes this app BEFORE Karpenter
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: apps
+spec:
+  role: {{ required "nodeRole" .Values.nodeRole }}
+  # Pinned - new AMI = reviewed change, NOT surprise node replacement
+  amiSelectorTerms:
+    - alias: {{ .Values.amiAlias }}
+  subnetSelectorTerms:
+    {{- range required "subnetIds" .Values.subnetIds }}
+    - id: {{ . }}
+    {{- end }}
+  securityGroupSelectorTerms:
+    - id: {{ required "securityGroupId" .Values.securityGroupId }}
+  metadataOptions:
+    httpTokens: required # IMDSv2 ONLY
+    httpPutResponseHopLimit: 1 # Pods NOT reach IMDS - Pod Identity instead
+  # Bottlerocket: xvda = read-only OS, xvdb = containers & logs. Set here = NO Karpenter defaults
+  blockDeviceMappings:
+    {{- range $device, $size := dict "/dev/xvda" "4Gi" "/dev/xvdb" "20Gi" }}
+    - deviceName: {{ $device }}
+      ebs:
+        volumeSize: {{ $size }}
+        volumeType: gp3
+        encrypted: true
+    {{- end }}
+  # Provider default_tags do NOT reach Karpenter instances - leftover checks need them
+  tags:
+    Project: devops-home-lab
+    Name: {{ .Values.clusterName }}-apps
+    ManagedBy: karpenter
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: apps
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: apps
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: [spot]
+        - key: kubernetes.io/arch
+          operator: In
+          values: [amd64]
+        - key: karpenter.k8s.aws/instance-category
+          operator: In
+          values: [t, c, m]
+        - key: karpenter.k8s.aws/instance-generation
+          operator: Gt
+          values: ["2"]
+        # 2-4 vCPU, 4+ GiB - small & cheap, ENI pod limit still fits apps
+        - key: karpenter.k8s.aws/instance-cpu
+          operator: In
+          values: ["2", "4"]
+        - key: karpenter.k8s.aws/instance-memory
+          operator: Gt
+          values: ["3999"]
+      expireAfter: 168h # Weekly fresh nodes - patched AMI on next alias bump
+  limits:
+    cpu: {{ .Values.cpuLimit }}
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 1m

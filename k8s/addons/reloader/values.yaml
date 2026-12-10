@@ -1,0 +1,10 @@
+# Restarts pods on Secret change (RDS password rotation)
+reloader:
+  deployment:
+    resources:
+      limits:
+        cpu: 50m
+        memory: 64Mi
+      requests:
+        cpu: 10m
+        memory: 32Mi
